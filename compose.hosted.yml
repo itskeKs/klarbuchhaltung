@@ -1,7 +1,7 @@
 name: klarbuchhaltung
 
 x-runtime: &runtime
-  image: klarbuchhaltung-hosted:local
+  image: ${KLAR_HOSTED_IMAGE:-klarbuchhaltung-hosted:local}
   build:
     context: .
     dockerfile: hosted/Dockerfile

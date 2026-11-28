@@ -37,5 +37,9 @@ jobs:
       - name: Tests
         run: python -m pytest -q
 
+      - name: Rehearse a hosted deployment with two disposable logins
+        if: runner.os == 'Linux'
+        run: python -m pytest -q tests/compose_deployment.py
+
       - name: App importierbar
         run: python -c "import app, core, assistant; print('Terminal:', app.TERMINAL_MOEGLICH)"
