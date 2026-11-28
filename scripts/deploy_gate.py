@@ -4,7 +4,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 
@@ -28,29 +27,18 @@ def state(sha, repository, get):
 
 
 def main():
-    sha = os.environ["GITHUB_SHA"]
+    sha = os.environ["RELEASE_SHA"]
     repository = os.environ["GITHUB_REPOSITORY"]
 
     def get(path):
         return json.loads(subprocess.check_output(["gh", "api", f"repos/{repository}/{path}"]))
 
-    wait = sys.argv[1:] == ["--wait"]
-    deadline = time.monotonic() + 30 * 60
-    # The push and the PR association can become visible at different times.
-    association_deadline = time.monotonic() + 60
-    while True:
-        result = state(sha, repository, get)
-        now = time.monotonic()
-        if not wait or not (result == "waiting" and now < deadline
-                            or result == "unmerged" and now < association_deadline):
-            break
-        time.sleep(15)
-
+    result = state(sha, repository, get)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print(f"state={result}", file=output)
     with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a") as summary:
         print(f"Deployment eligibility for `{sha}`: **{result}**.", file=summary)
-    return int(result in {"failed", "waiting"})
+    return int(result == "failed")
 
 
 if __name__ == "__main__":

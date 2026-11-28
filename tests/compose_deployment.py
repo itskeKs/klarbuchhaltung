@@ -25,6 +25,7 @@ def test_repeat_deployment_preserves_both_logins_and_customer_records(tmp_path, 
     for path in private.rglob("*"):
         path.chmod(0o755 if path.is_dir() else 0o444)
     monkeypatch.setenv("COMPOSE_PROJECT_NAME", project)
+    monkeypatch.setenv("RELEASE_SHA", os.environ["GITHUB_SHA"])
     monkeypatch.setenv("KLAR_SECRETS_DIR", str(private))
 
     with ExitStack() as cleanup:
@@ -44,7 +45,7 @@ def test_repeat_deployment_preserves_both_logins_and_customer_records(tmp_path, 
         # Pulling and building the two images also gives the proxy time to issue its CA.
         for tag in ("seed", "release"):
             image = f"{project}:{tag}"
-            revision = os.environ["GITHUB_SHA"] if tag == "release" else "fixture"
+            revision = os.environ["RELEASE_SHA"] if tag == "release" else "fixture"
             docker("build", "-f", "hosted/Dockerfile", "--label", f"org.opencontainers.image.revision={revision}",
                    "-t", image, ".")
             cleanup.callback(docker, "image", "rm", image)

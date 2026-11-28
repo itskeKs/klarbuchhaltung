@@ -30,13 +30,13 @@ In GitHub **Settings → Environments**, create `production` and restrict deploy
 | Variable `KLAR_SECRETS_DIR` | Absolute path on the Docker host to the existing secrets directory. |
 | Variable `COMPOSE_PROJECT_NAME` | Existing Compose project name, if it differs from `klarbuchhaltung`. |
 
-Merge a pull request into `main`. In **Actions → Deploy hosted ledger**, the run checks the merge SHA against the current branch and waits up to 30 minutes for successful **Tests** and **Project Kit checks** push runs on that SHA. Deployments run one at a time. The runner builds the selected checkout on the host and checks eligibility again before updating the gateway and both tenants. It compares their existing mounts before replacing containers. The run summary reports the deployed SHA after the three running image IDs match and the public HTTPS login form responds.
+Merge a pull request into `main`. Each time **Tests** or **Project Kit checks** finishes successfully for a push to `main`, **Actions → Deploy hosted ledger** checks the current merge SHA and the results of both workflows. If the other workflow is still running, its completion checks again. Deployments run one at a time. The runner builds the selected checkout on the host and checks eligibility again before updating the gateway and both tenants. It compares their existing mounts before replacing containers. The run summary reports the deployed SHA after the three running image IDs match, both tenants answer and the public HTTPS login form loads.
 
 For the first live check, compare the SHA in the run summary with the merge commit. Open `https://buha.fogu.app/login` in a signed-out browser and confirm the username and password form loads.
 
 ### Failed or superseded runs
 
-- **Checks missing, failed or cancelled.** Inspect the two push runs for that exact SHA. Once both pass, re-run the deployment workflow's jobs while the SHA is still the tip of `main`. A superseded run skips the update.
+- **Checks missing, failed or cancelled.** Inspect the two push runs for that exact SHA. Re-run a failed or cancelled push workflow after fixing the cause. Completion checks both results again. A missing push run prevents release, and a superseded revision skips the update.
 - **Connection, build or mount check failed.** Check the pinned SSH host key, environment settings, Docker access and the existing mounts. Correct the cause and retry the current merge's run. Keep the provisioned secrets and named volumes in place.
 - **Update or verification failed.** Some containers may already be on the new revision. On the host, inspect `docker compose -f compose.hosted.yml ps` under the original project and environment, then check the public login page and the affected service logs privately. Retry once the cause is corrected. For a code rollback, merge a revert so its own checked SHA deploys. Consult the backup procedure below before any data recovery.
 

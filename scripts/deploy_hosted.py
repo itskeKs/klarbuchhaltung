@@ -94,7 +94,7 @@ def verify_login(url):
 def update():
     image = os.environ["KLAR_HOSTED_IMAGE"]
     revision = docker("image", "inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', image)
-    if revision != os.environ["GITHUB_SHA"]:
+    if revision != os.environ["RELEASE_SHA"]:
         raise RuntimeError("Image revision differs from the selected commit")
     check_existing_mounts()
     compose("up", "-d", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "120", *SERVICES)

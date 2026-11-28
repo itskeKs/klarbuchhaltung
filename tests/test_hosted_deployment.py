@@ -1,5 +1,6 @@
 """The deploy gate uses only merged main revisions and their push workflows."""
 
+import json
 from http.client import HTTPConnection
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,6 +43,25 @@ def test_verified_merge_is_deployable_until_superseded():
     assert state(repo) == "ready"
     repo.head = OTHER
     assert state(repo) == "superseded"
+
+
+def test_later_completion_rechecks_the_triggering_merge_without_a_polling_deadline(tmp_path, monkeypatch):
+    repo = Repository()
+    repo.runs["test.yml"][0].update(status="in_progress", conclusion=None)
+    output = tmp_path / "output"
+    monkeypatch.setenv("RELEASE_SHA", SHA)
+    monkeypatch.setenv("GITHUB_SHA", OTHER)  # workflow_run has a separate default-branch context
+    monkeypatch.setenv("GITHUB_REPOSITORY", "example/ledger")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+    monkeypatch.setattr(deploy_gate.subprocess, "check_output",
+                        lambda args: json.dumps(repo.get(args[-1].removeprefix("repos/example/ledger/"))))
+    assert deploy_gate.main() == 0
+    assert output.read_text().splitlines() == ["state=waiting"]
+    # The second push workflow can finish hours after the first one.
+    repo.runs["test.yml"][0].update(status="completed", conclusion="success")
+    assert deploy_gate.main() == 0
+    assert output.read_text().splitlines() == ["state=waiting", "state=ready"]
 
 
 @pytest.mark.parametrize("changes", [
