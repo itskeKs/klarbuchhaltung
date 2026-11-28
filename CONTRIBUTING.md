@@ -17,6 +17,7 @@ make test
 For Linux system packages used by pywebview, follow the installation step in the
 [existing application test workflow](.github/workflows/test.yml).
 On Windows, the upstream workflow shows the equivalent direct Python commands.
+The hosted layout regression uses the installed Chrome or Chromium in headless mode.
 The Makefile uses `.venv/bin/python` when present and falls back to `python3`. To point it
 at another environment, use `make test PYTHON=/path/to/venv/bin/python`.
 
