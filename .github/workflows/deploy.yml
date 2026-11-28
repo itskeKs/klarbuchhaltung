@@ -1,0 +1,94 @@
+name: Deploy hosted ledger
+run-name: Check deployment of ${{ github.event.workflow_run.head_sha }}
+
+on:
+  workflow_run:
+    workflows: [Tests, Project Kit checks]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+env:
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  checks:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      state: ${{ steps.check.outputs.state }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check both push workflows for the merged revision
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/deploy_gate.py
+
+  deploy:
+    needs: checks
+    if: needs.checks.outputs.state == 'ready'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: hosted-production
+      queue: max
+    environment:
+      name: production
+      deployment: false
+    env:
+      DOCKER_HOST: ssh://${{ vars.DEPLOY_SSH_TARGET }}
+      COMPOSE_PROJECT_NAME: ${{ vars.COMPOSE_PROJECT_NAME || 'klarbuchhaltung' }}
+      KLAR_SECRETS_DIR: ${{ vars.KLAR_SECRETS_DIR }}
+      KLAR_PUBLIC_ORIGIN: https://buha.fogu.app
+      KLAR_HOSTED_IMAGE: klarbuchhaltung-hosted:${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - name: Recheck main after environment approval
+        id: current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/deploy_gate.py
+      - name: Connect to the pinned Docker host
+        if: steps.current.outputs.state == 'ready'
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          test "$DOCKER_HOST" != 'ssh://'
+          test -n "$SSH_KEY"
+          test -n "$KNOWN_HOSTS"
+          install -m 700 -d ~/.ssh
+          umask 077
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' 'Host *' '  BatchMode yes' '  IdentitiesOnly yes' '  IdentityFile ~/.ssh/deploy_key' '  StrictHostKeyChecking yes' > ~/.ssh/config
+      - name: Build the selected revision on the Docker host
+        if: steps.current.outputs.state == 'ready'
+        run: docker build -f hosted/Dockerfile --label "org.opencontainers.image.revision=$RELEASE_SHA" -t "$KLAR_HOSTED_IMAGE" .
+      - name: Recheck both workflows and the tip before replacing services
+        id: release
+        if: steps.current.outputs.state == 'ready'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/deploy_gate.py
+      - name: Update and verify the existing stack
+        if: steps.release.outputs.state == 'ready'
+        run: |
+          python3 scripts/deploy_hosted.py
+          echo "Deployed \`$RELEASE_SHA\` to https://buha.fogu.app. Gateway, both tenants and the public login form verified." >> "$GITHUB_STEP_SUMMARY"
+      - name: Report failure
+        if: failure()
+        run: echo "Deployment of \`$RELEASE_SHA\` failed. Check the first failed step before retrying." >> "$GITHUB_STEP_SUMMARY"

@@ -16,6 +16,30 @@ docker compose -f compose.hosted.yml up -d --build
 
 Set `KLAR_PUBLIC_ORIGIN` to the HTTPS origin your users visit. The gateway joins the existing external Docker network `buha-proxy` as `klarbuchhaltung-gateway:8000`. Forward the original `Host`, replace `X-Real-IP` with the actual client address, and allow up to 25 MiB request bodies. Route `/api/bank/callback` to the same gateway with its query string intact. Disable or redact callback access logs at the edge because they contain one-time bank authorization codes.
 
+## Deploy merges to buha.fogu.app
+
+Start with the provisioned stack above, all three existing containers, and a current backup. On the Docker host, use `docker compose ls` to identify the existing project. Confirm the absolute secrets directory used by its gateway and tenants. Keep these values across releases.
+
+In GitHub **Settings → Environments**, create `production` and restrict deployment branches to `main`. For unattended deployment, configure the environment without a required reviewer. Give a dedicated SSH account on the existing host access to the stack's Docker daemon. Docker daemon access is host-administrative access. Install the public key for that account and verify the server's SSH host key fingerprint through the operator console.
+
+| Production environment setting | Value |
+| --- | --- |
+| Secret `DEPLOY_SSH_KEY` | The dedicated SSH private key in OpenSSH format, usable in batch mode. |
+| Secret `DEPLOY_KNOWN_HOSTS` | The verified OpenSSH known-hosts entry for the target. For a custom port, use `[host]:port`. |
+| Variable `DEPLOY_SSH_TARGET` | SSH destination, for example `deploy@host.example.org` or `deploy@host.example.org:2222`. The GitHub-hosted runner must be able to reach it. |
+| Variable `KLAR_SECRETS_DIR` | Absolute path on the Docker host to the existing secrets directory. |
+| Variable `COMPOSE_PROJECT_NAME` | Existing Compose project name, if it differs from `klarbuchhaltung`. |
+
+Merge a pull request into `main`. Each time **Tests** or **Project Kit checks** finishes successfully for a push to `main`, **Actions → Deploy hosted ledger** checks the current merge SHA and the results of both workflows. If the other workflow is still running, its completion checks again. Deployments run one at a time. The runner builds the selected checkout on the host and checks eligibility again before updating the gateway and both tenants. It compares their existing mounts before replacing containers. The run summary reports the deployed SHA after the three running image IDs match, both tenants answer and the public HTTPS login form loads.
+
+For the first live check, compare the SHA in the run summary with the merge commit. Open `https://buha.fogu.app/login` in a signed-out browser and confirm the username and password form loads.
+
+### Failed or superseded runs
+
+- **Checks missing, failed or cancelled.** Inspect the two push runs for that exact SHA. Re-run a failed or cancelled push workflow after fixing the cause. Completion checks both results again. A missing push run prevents release, and a superseded revision skips the update.
+- **Connection, build or mount check failed.** Check the pinned SSH host key, environment settings, Docker access and the existing mounts. Correct the cause and retry the current merge's run. Keep the provisioned secrets and named volumes in place.
+- **Update or verification failed.** Some containers may already be on the new revision. On the host, inspect `docker compose -f compose.hosted.yml ps` under the original project and environment, then check the public login page and the affected service logs privately. Retry once the cause is corrected. For a code rollback, merge a revert so its own checked SHA deploys. Consult the backup procedure below before any data recovery.
+
 ## Connect a bank
 
 Each person signs in, completes the bookkeeping setup and opens **Banking**. Create a separate Enable Banking application for each person and register the displayed redirect URL, normally `https://ledger.example.org/api/bank/callback`. A production application must be activated or have its owner's accounts allowlisted with Enable Banking. Enter the application ID and upload its corresponding private RSA PEM in Banking. The app stores the key in that tenant's volume and never displays it after upload.
