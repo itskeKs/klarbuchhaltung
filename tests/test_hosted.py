@@ -120,7 +120,7 @@ def wait_for(client, path, text):
     pytest.fail(f"Expected fixture state did not appear at {path}: {text}")
 
 
-def test_hosted_mobile_shared_layout(sandbox, monkeypatch):
+def hosted_layout_probe(sandbox, monkeypatch, probe):
     from werkzeug.serving import make_server
     from werkzeug.wrappers import Response
     from app import app
@@ -135,6 +135,30 @@ def test_hosted_mobile_shared_layout(sandbox, monkeypatch):
     chrome = next((path for path in browsers if path and Path(path).is_file()), None)
     assert chrome, "Install Chrome or Chromium to run the hosted layout regression."
 
+    def serve(environ, start_response):
+        if environ["PATH_INFO"] == "/layout-check":
+            return Response(probe, mimetype="text/html")(environ, start_response)
+        return app(environ, start_response)
+
+    with make_server("127.0.0.1", 0, serve) as server:
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            dom = subprocess.check_output([
+                chrome, "--headless", "--disable-gpu", "--disable-background-networking", "--virtual-time-budget=5000",
+                f"--user-data-dir={sandbox / 'browser'}", "--dump-dom",
+                f"http://127.0.0.1:{server.server_port}/layout-check",
+            ], text=True, encoding="utf-8", timeout=60)
+        finally:
+            server.shutdown()
+            thread.join()
+
+    measurements = re.search(r"<pre>(\[.*?\])</pre>", dom)
+    assert measurements, "The browser did not return layout measurements."
+    return json.loads(measurements[1])
+
+
+def test_hosted_mobile_shared_layout(sandbox, monkeypatch):
     cases = [(width, path, columns) for width in (360, 390, 1280)
              for path, columns in (("/invoices", 2), ("/zahlungen", 3), ("/", 4))]
     frames = "".join(f'<iframe src="{path}" width="{width}" height="820" data-cols="{columns}"></iframe>'
@@ -153,27 +177,7 @@ def test_hosted_mobile_shared_layout(sandbox, monkeypatch):
         };
     </script>"""
 
-    def serve(environ, start_response):
-        if environ["PATH_INFO"] == "/layout-check":
-            return Response(probe, mimetype="text/html")(environ, start_response)
-        return app(environ, start_response)
-
-    with make_server("127.0.0.1", 0, serve) as server:
-        thread = Thread(target=server.serve_forever)
-        thread.start()
-        try:
-            dom = subprocess.check_output([
-                chrome, "--headless", "--disable-gpu", "--disable-background-networking",
-                f"--user-data-dir={sandbox / 'browser'}", "--dump-dom",
-                f"http://127.0.0.1:{server.server_port}/layout-check",
-            ], text=True, encoding="utf-8", timeout=60)
-        finally:
-            server.shutdown()
-            thread.join()
-
-    measurements = re.search(r"<pre>(\[.*?\])</pre>", dom)
-    assert measurements, "The browser did not return layout measurements."
-    results = json.loads(measurements[1])
+    results = hosted_layout_probe(sandbox, monkeypatch, probe)
     for (width, path, columns), (available, cards, heading, actions) in zip(cases, results, strict=True):
         assert len(cards) == columns and actions, (path, width)
         for box in cards + actions:
@@ -183,6 +187,110 @@ def test_hosted_mobile_shared_layout(sandbox, monkeypatch):
         else:
             assert all(a["bottom"] <= b["top"] for a, b in zip(cards, cards[1:]))
             assert all(box["top"] >= heading["bottom"] for box in actions)
+
+
+@pytest.mark.parametrize("width", (360, 390, 1280))
+@pytest.mark.parametrize("populated", (False, True), ids=("empty", "populated"))
+def test_hosted_dashboard_layout(sandbox, monkeypatch, conn, make_invoice, width, populated):
+    import core
+
+    class DashboardDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 7, 2)
+
+    monkeypatch.setattr(core, "date", DashboardDate)
+    if populated:
+        customer = core.create_customer(conn, "Studio Beispiel", "Teststr. 1\n10115 Berlin", None)
+        make_invoice(customer=customer, issue_date="2026-07-01", paid_date="2026-07-01",
+                     items=[{"description": "Beratung", "quantity": "1", "unit": "h",
+                             "unit_price": "35000.00", "vat_rate": 19}])
+        core.create_expense(conn, date_="2026-07-01", vendor="Reisebüro Beispiel",
+                            description="Bahnfahrt", category="Reisekosten Unternehmer",
+                            gross="119.00", vat_rate=19, paid_date="2026-07-01")
+        core.create_manual_transaction(conn, "2026-07-01", "Zahlung Rechnung von Studio Beispiel", 119, "EUR")
+        core.update_settings(est_vorauszahlung=1200)
+
+    probe = f'<iframe src="/?year=2026" width="{width}" height="820"></iframe>' + r"""<pre></pre><script>
+        window.onload = async () => {
+          const doc = document.querySelector('iframe').contentDocument;
+          await doc.fonts.ready;
+          const rect = element => element.getBoundingClientRect().toJSON();
+          const summary = doc.querySelector('.grid-4');
+          const charts = summary.nextElementSibling;
+          const details = charts.nextElementSibling;
+          const [income, expenses] = charts.children;
+          const reserve = details.lastElementChild.firstElementChild;
+          const textBoxes = element => {
+            const range = doc.createRange();
+            range.selectNodeContents(element);
+            return Array.from(range.getClientRects(), box => box.toJSON());
+          };
+          const fits = (element, card) => {
+            const outside = rect(card);
+            return element.clientWidth + 1 >= element.scrollWidth && textBoxes(element).every(box =>
+              box.left >= outside.left && box.right <= outside.right);
+          };
+          const pairFits = (label, amount, card) => fits(label, card) && fits(amount, card) &&
+            textBoxes(label).every(a => textBoxes(amount).every(b => a.right <= b.left ||
+              b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+          const chartLegend = Array.from(income.firstElementChild.lastElementChild.children);
+          const expenseLegend = Array.from(expenses.querySelectorAll('.leg'));
+          const taxAmounts = Array.from(reserve.querySelectorAll('.row > .num'));
+          document.querySelector('pre').textContent = JSON.stringify([
+            doc.documentElement.clientWidth, doc.documentElement.scrollWidth,
+            [summary, charts, details].map(group => Array.from(group.children, rect)),
+            chartLegend.map(item => [item.textContent.trim(), fits(item, income)]),
+            expenseLegend.map(row => [row.querySelector('.leg-name').textContent,
+              row.lastElementChild.textContent,
+              pairFits(row.querySelector('.leg-name'), row.lastElementChild, expenses)]),
+            taxAmounts.map(amount => [amount.parentElement.textContent.trim(),
+              pairFits(amount.previousElementSibling, amount, reserve)]),
+            fits(reserve.querySelector('.disp'), reserve),
+            Array.from(income.lastElementChild.children, month => {
+              const label = month.lastElementChild;
+              return textBoxes(label).length === 1 && fits(label, income);
+            }),
+            Array.from(details.querySelectorAll('.txn__title'), title => fits(title, details.firstElementChild)),
+            doc.querySelector('main').innerText.replace(/\s+/g, ' ')
+          ]);
+        };
+    </script>"""
+
+    available, scroll_width, groups, chart_legend, expense_legend, tax_rows, tax_total, months, activity_titles, overview = (
+        hosted_layout_probe(sandbox, monkeypatch, probe)
+    )
+    assert [len(group) for group in groups] == [4, 2, 3]
+    assert [label for label, _ in chart_legend] == ["Einnahmen", "Ausgaben"]
+    for heading in ("Letzte Bewegungen", "Top-Kunden", "Für Steuern zurücklegen", "Anstehend"):
+        assert heading in overview
+    if populated:
+        assert "Studio Beispiel" in overview
+        assert [(label, amount) for label, amount, _ in expense_legend] == [
+            ("Reisekosten Unternehmer", "100,00 €")
+        ]
+        assert any("ESt-Vorauszahlung Finanzamt" in label for label, _ in tax_rows)
+    else:
+        assert "Noch keine Ausgaben im Zeitraum." in overview
+        assert "Noch keine Bewegungen." in overview
+        assert "Noch keine bezahlten Rechnungen dieses Jahr." in overview
+        assert not expense_legend
+
+    for columns, cards in zip((4, 2, 3), groups, strict=True):
+        assert all(0 <= box["left"] < box["right"] <= available for box in cards)
+        if width == 1280:
+            assert len({box["top"] for box in cards}) == 1, (columns, cards)
+            assert all(a["right"] <= b["left"] for a, b in zip(cards, cards[1:])), (columns, cards)
+        else:
+            assert all(a["bottom"] <= b["top"] for a, b in zip(cards, cards[1:])), (columns, cards)
+    assert scroll_width == available
+    if width < 1280:
+        assert len(months) == 12 and all(months)
+        assert len(activity_titles) == int(populated) and all(activity_titles)
+        assert len(tax_rows) >= 2 and tax_total
+        assert all(fits for *_, fits in chart_legend + expense_legend + tax_rows), (
+            chart_legend, expense_legend, tax_rows
+        )
 
 
 def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch):

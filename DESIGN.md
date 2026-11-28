@@ -28,6 +28,8 @@ existing confirmation flow for destructive actions.
 On hosted pages, retain the correct login and CSRF context when submitting forms and
 hide standalone-only actions. Keep principal actions and feedback usable on narrow screens.
 At hosted viewport widths up to 700 px, stack shared card and field grids in reading order.
+On Overview, the two chart columns and three detail columns also stack at these widths.
+Keep chart legends and tax amounts readable with their labels inside each card.
 Place page actions below their heading and let groups of controls wrap within the page.
 Verify changed views in a real browser at desktop width and 360 px with synthetic data.
 Attach before and after evidence to the PR.

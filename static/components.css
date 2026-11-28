@@ -173,6 +173,11 @@ a:hover{ text-decoration:underline; }
 /* ---------- Layout-Helfer ---------- */
 .stack{ display:flex; flex-direction:column; gap:var(--s-4); }
 .row{ display:flex; align-items:center; gap:var(--s-3); }
+.dashboard-charts, .dashboard-details { display: grid; gap: 16px; }
+.dashboard-charts { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); margin-bottom: 16px; }
+.dashboard-details { grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr)); }
+.dashboard-details .txn__title, .dashboard-charts .leg-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dashboard-series { gap: 6px; }
 .grid-2{ display:grid; grid-template-columns:1fr 1fr; gap:var(--s-5); }
 .grid-3{ display:grid; grid-template-columns:repeat(3,1fr); gap:var(--s-5); }
 .grid-4{ display:grid; grid-template-columns:repeat(4,1fr); gap:var(--s-4); }

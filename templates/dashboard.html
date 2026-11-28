@@ -48,13 +48,13 @@
 </div>
 
 {# ── Charts: Einnahmen vs. Ausgaben + Ausgaben nach Kategorie ── #}
-<div style="display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:16px;margin-bottom:16px">
+<div class="dashboard-charts">
   <div class="card">
-    <div class="row" style="justify-content:space-between;margin-bottom:20px">
+    <div class="row dashboard-chart-heading" style="justify-content:space-between;margin-bottom:20px">
       <div style="font-size:15px;font-weight:600">Einnahmen vs. Ausgaben</div>
       <div class="row" style="gap:16px;font-size:12.5px;color:var(--ink-2)"><span class="row" style="gap:6px"><span style="width:9px;height:9px;border-radius:3px;background:var(--accent)"></span>Einnahmen</span><span class="row" style="gap:6px"><span style="width:9px;height:9px;border-radius:3px;background:#F0C7BC"></span>Ausgaben</span></div>
     </div>
-    <div style="display:flex;align-items:flex-end;gap:6px;height:200px;padding-top:8px">
+    <div class="dashboard-series" style="display:flex;align-items:flex-end;height:200px;padding-top:8px">
       {% for s in series %}
       <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;height:100%;justify-content:flex-end">
         <div style="width:100%;display:flex;gap:3px;align-items:flex-end;height:100%;justify-content:center">
@@ -77,14 +77,14 @@
         <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center"><span class="num" style="font-weight:700;font-size:15px">{{ donut_total|eur }}</span><span class="muted" style="font-size:9.5px">gesamt</span></div>
       </div>
       <div class="stack" style="gap:9px;width:100%">
-        {% for d in donut %}<div class="row leg" style="gap:9px" data-cliponly="1" data-tip="{{ d.name }} · {{ d.amount|eur }} · {{ (d.amount/(donut_total or 1)*100)|round|int }}%"><span style="width:9px;height:9px;border-radius:3px;background:{{ d.color }};flex-shrink:0"></span><span class="leg-name" style="flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ d.name }}</span><span class="num muted" style="font-size:12.5px">{{ d.amount|eur }}</span></div>{% endfor %}
+        {% for d in donut %}<div class="row leg" style="gap:9px" data-cliponly="1" data-tip="{{ d.name }} · {{ d.amount|eur }} · {{ (d.amount/(donut_total or 1)*100)|round|int }}%"><span style="width:9px;height:9px;border-radius:3px;background:{{ d.color }};flex-shrink:0"></span><span class="leg-name" style="flex:1;min-width:0;font-size:13px">{{ d.name }}</span><span class="num muted" style="font-size:12.5px">{{ d.amount|eur }}</span></div>{% endfor %}
       </div>
     </div>
     {% else %}<div class="muted" style="font-size:14px;padding:20px 0">Noch keine Ausgaben im Zeitraum.</div>{% endif %}
   </div>
 </div>
 
-<div style="display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);gap:16px">
+<div class="dashboard-details">
 
   <div class="card" style="padding:0;overflow:hidden">
     <div class="list-head"><span style="font-size:15px;font-weight:600">Letzte Bewegungen</span>
@@ -96,7 +96,7 @@
         {% else %}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12l7 7 7-7"/></svg>{% endif %}
       </div>
       <div class="txn__body">
-        <div class="txn__title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ t['description'] or '—' }}</div>
+        <div class="txn__title">{{ t['description'] or '—' }}</div>
         <div class="txn__meta">{{ t['date']|de_date }} · {{ cats.get(t['category'], t['category']) }}</div>
       </div>
       <div class="txn__amount {{ 'txn__amount--in' if t['amount']>0 }}" style="{{ 'color:var(--coral-deep)' if t['amount']<0 }}">{{ t['amount']|eur }}</div>
