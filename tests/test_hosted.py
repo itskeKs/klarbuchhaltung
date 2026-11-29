@@ -8,10 +8,11 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
-from threading import Barrier, BrokenBarrierError, Event
+from threading import Barrier, BrokenBarrierError, Event, Thread
 from time import monotonic, sleep
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPError, Request, urlopen
@@ -117,6 +118,71 @@ def wait_for(client, path, text):
             return response
         sleep(0.05)
     pytest.fail(f"Expected fixture state did not appear at {path}: {text}")
+
+
+def test_hosted_mobile_shared_layout(sandbox, monkeypatch):
+    from werkzeug.serving import make_server
+    from werkzeug.wrappers import Response
+    from app import app
+
+    monkeypatch.setitem(app.config, "KLAR_HOSTED", True)
+    monkeypatch.setitem(app.jinja_env.globals, "hosted_username", "Alex")
+    browsers = [shutil.which(name) for name in ("google-chrome", "chromium", "chromium-browser", "chrome")]
+    browsers.append("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    for folder in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
+        if folder in os.environ:
+            browsers.append(Path(os.environ[folder]) / "Google/Chrome/Application/chrome.exe")
+    chrome = next((path for path in browsers if path and Path(path).is_file()), None)
+    assert chrome, "Install Chrome or Chromium to run the hosted layout regression."
+
+    cases = [(width, path, columns) for width in (360, 390, 1280)
+             for path, columns in (("/invoices", 2), ("/zahlungen", 3), ("/", 4))]
+    frames = "".join(f'<iframe src="{path}" width="{width}" height="820" data-cols="{columns}"></iframe>'
+                     for width, path, columns in cases)
+    probe = frames + """<pre></pre><script>
+        window.onload = () => {
+          const results = Array.from(document.querySelectorAll('iframe'), frame => {
+            const doc = frame.contentDocument;
+            const rect = element => element.getBoundingClientRect().toJSON();
+            const cards = Array.from(doc.querySelectorAll('.grid-' + frame.dataset.cols + ' > *'), rect);
+            const actions = Array.from(doc.querySelectorAll('.kl-pagehead a, .kl-pagehead button'), rect)
+                                 .filter(box => box.width && box.height);
+            return [doc.documentElement.clientWidth, cards, rect(doc.querySelector('h1')), actions];
+          });
+          document.querySelector('pre').textContent = JSON.stringify(results);
+        };
+    </script>"""
+
+    def serve(environ, start_response):
+        if environ["PATH_INFO"] == "/layout-check":
+            return Response(probe, mimetype="text/html")(environ, start_response)
+        return app(environ, start_response)
+
+    with make_server("127.0.0.1", 0, serve) as server:
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            dom = subprocess.check_output([
+                chrome, "--headless", "--disable-gpu", "--disable-background-networking",
+                f"--user-data-dir={sandbox / 'browser'}", "--dump-dom",
+                f"http://127.0.0.1:{server.server_port}/layout-check",
+            ], text=True, encoding="utf-8", timeout=60)
+        finally:
+            server.shutdown()
+            thread.join()
+
+    measurements = re.search(r"<pre>(\[.*?\])</pre>", dom)
+    assert measurements, "The browser did not return layout measurements."
+    results = json.loads(measurements[1])
+    for (width, path, columns), (available, cards, heading, actions) in zip(cases, results, strict=True):
+        assert len(cards) == columns and actions, (path, width)
+        for box in cards + actions:
+            assert 0 <= box["left"] < box["right"] <= available, (path, width, box)
+        if width == 1280:
+            assert len({box["top"] for box in cards}) == 1
+        else:
+            assert all(a["bottom"] <= b["top"] for a, b in zip(cards, cards[1:]))
+            assert all(box["top"] >= heading["bottom"] for box in actions)
 
 
 def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch):
