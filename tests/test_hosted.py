@@ -201,7 +201,7 @@ def test_hosted_booking_rows_fit(sandbox, monkeypatch, conn, customer, make_invo
                         paid_date=day, private_share=40)
     core.create_manual_transaction(conn, day, reference, -12345.67, method="Überweisung")
 
-    widths = (360, 390, 1280)
+    widths = (360, 390, 701, 844, 1280)
     frames = "".join(f'<iframe src="/zahlungen?p=2026" width="{width}" height="820"></iframe>'
                      for width in widths)
     probe = frames + r"""<pre></pre><script>
@@ -228,6 +228,7 @@ def test_hosted_booking_rows_fit(sandbox, monkeypatch, conn, customer, make_invo
               if (receipt.firstElementChild) cells.push(receipt);
               const boxes = cells.map(rect);
               const bounds = rect(row);
+              const card = rect(row.closest('.card'));
               const accountControl = rect(account.firstElementChild);
               const metadata = label.querySelector('.txn__meta');
               const detail = item.querySelector('.tx-detail');
@@ -242,6 +243,7 @@ def test_hosted_booking_rows_fit(sandbox, monkeypatch, conn, customer, make_invo
                 fields: inside(bounds, {left: 0, right: width}) &&
                   boxes.every(box => visible(box) && inside(box, bounds)) &&
                   boxes.every((a, i) => boxes.slice(i + 1).every(b => separate(a, b))),
+                receiptsFit: Array.from(receipt.children, rect).every(box => visible(box) && inside(box, card)),
                 accountVisible: visible(accountControl) && inside(accountControl, rect(account)),
                 text: [metadata, amount, tax].every(textFits),
                 oneLine: boxes.every((a, i) => boxes.slice(i + 1).every(b => a.right <= b.left)),
@@ -264,14 +266,16 @@ def test_hosted_booking_rows_fit(sandbox, monkeypatch, conn, customer, make_invo
         "-12.345,67 €": ("+ Buchungssatz zuweisen", "—", ["Bearbeiten", "Split buchen", "Beleg hochladen"]),
     }
     for width, result in zip(widths, hosted_layout_probe(sandbox, monkeypatch, probe), strict=True):
-        assert result["scrollWidth"] == result["width"], width
-        assert result["header"] is (width == 1280), width
+        if width in (360, 390, 1280):
+            assert result["scrollWidth"] == result["width"], width
         assert len(result["rows"]) == len(expected), width
         assert {row["amount"]: (row["account"], row["tax"], row["actions"]) for row in result["rows"]} == expected
         for row in result["rows"]:
+            assert row["receiptsFit"], (width, row)
             assert row["fields"] and row["accountVisible"] and row["text"] and row["detail"], (width, row)
             if width == 1280:
                 assert row["oneLine"], row
+        assert result["header"] is (width == 1280), width
 
 
 @pytest.mark.parametrize("width", (360, 390, 1280))
