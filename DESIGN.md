@@ -52,6 +52,11 @@ bank, account, consent expiry and last completed import. A queued sync tells the
 to reload. An expired consent directs them to connect again.
 
 **Zahlungen** uses signed amounts, German number formatting and the open payment filter.
+When the hosted payments card is 820 px wide or narrower, bank, expense, invoice and
+private-use rows share a compact grid. This includes landscape phones with the sidebar visible.
+Put the description and signed amount on the first line and the account, tax and receipt
+status below. Let long metadata wrap within its column and keep expanded booking actions
+inside the row. Use column headings and single-row bookings in wider cards.
 When a booked amount is confirmed and its reference is unclear, use the payment description
 “Kontoauszug prüfen”. Show a possible unbooked payment separately below the selected
 period's totals with its date and amount. State that it is excluded from the totals.

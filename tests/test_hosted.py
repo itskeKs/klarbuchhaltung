@@ -189,6 +189,95 @@ def test_hosted_mobile_shared_layout(sandbox, monkeypatch):
             assert all(box["top"] >= heading["bottom"] for box in actions)
 
 
+def test_hosted_booking_rows_fit(sandbox, monkeypatch, conn, customer, make_invoice):
+    import core
+
+    day = "2026-07-01"
+    reference = "Rechnungsreferenz2026" * 4
+    vendor = "BeispielTelekommunikationsgesellschaft" * 2
+    make_invoice(customer=customer, issue_date=day, paid_date=day, number=f"{reference}-2026-07-0001")
+    core.create_expense(conn, date_=day, vendor=vendor, description=reference,
+                        category="4920 - Telefon", gross="1190.00", vat_rate=19,
+                        paid_date=day, private_share=40)
+    core.create_manual_transaction(conn, day, reference, -12345.67, method="Überweisung")
+
+    widths = (360, 390, 701, 844, 1280)
+    frames = "".join(f'<iframe src="/zahlungen?p=2026" width="{width}" height="820"></iframe>'
+                     for width in widths)
+    probe = frames + r"""<pre></pre><script>
+        window.onload = async () => {
+          const results = await Promise.all(Array.from(document.querySelectorAll('iframe'), async frame => {
+            const doc = frame.contentDocument;
+            await doc.fonts.ready;
+            const width = doc.documentElement.clientWidth;
+            const rect = element => element.getBoundingClientRect();
+            const inside = (box, outer) => box.left >= outer.left - 1 && box.right <= outer.right + 1;
+            const visible = box => box.width > 0 && box.height > 0;
+            const separate = (a, b) => a.right <= b.left || b.right <= a.left ||
+              a.bottom <= b.top || b.bottom <= a.top;
+            const textFits = element => {
+              const range = doc.createRange();
+              range.selectNodeContents(element);
+              const boxes = Array.from(range.getClientRects());
+              return boxes.length > 0 && boxes.every(box => inside(box, rect(element)));
+            };
+            const rows = Array.from(doc.querySelectorAll('.tx-item'), item => {
+              const row = item.firstElementChild;
+              const [mark, label, amount, account, tax, receipt] = row.children;
+              const cells = [mark, label, amount, account, tax];
+              if (receipt.firstElementChild) cells.push(receipt);
+              const boxes = cells.map(rect);
+              const bounds = rect(row);
+              const card = rect(row.closest('.card'));
+              const accountControl = rect(account.firstElementChild);
+              const metadata = label.querySelector('.txn__meta');
+              const detail = item.querySelector('.tx-detail');
+              row.click();
+              const fields = Array.from(detail?.querySelectorAll('.overline') || [],
+                                        heading => heading.nextElementSibling);
+              const actions = Array.from(detail?.querySelectorAll('.btn') || []);
+              return {
+                amount: amount.textContent.trim(),
+                account: account.innerText.trim().replace(/\s+/g, ' '),
+                tax: tax.textContent.trim(),
+                fields: inside(bounds, {left: 0, right: width}) &&
+                  boxes.every(box => visible(box) && inside(box, bounds)) &&
+                  boxes.every((a, i) => boxes.slice(i + 1).every(b => separate(a, b))),
+                receiptsFit: Array.from(receipt.children, rect).every(box => visible(box) && inside(box, card)),
+                accountVisible: visible(accountControl) && inside(accountControl, rect(account)),
+                text: [metadata, amount, tax].every(textFits),
+                oneLine: boxes.every((a, i) => boxes.slice(i + 1).every(b => a.right <= b.left)),
+                detail: !detail || (!detail.hidden && fields.every(textFits) && actions.every(action =>
+                  visible(rect(action)) && inside(rect(action), rect(detail)) && textFits(action))),
+                actions: actions.map(action => action.textContent.trim())
+              };
+            });
+            return {width, scrollWidth: doc.documentElement.scrollWidth,
+                    header: rect(doc.querySelector('.payment-columns')).height > 0, rows};
+          }));
+          document.querySelector('pre').textContent = JSON.stringify(results);
+        };
+    </script>"""
+
+    expected = {
+        "-1.190,00 €": ("4920 Telefon", "19% VSt.", ["Buchungssatz bearbeiten", "Löschen"]),
+        "+476,00 €": ("8921 Privatnutzung 40 %", "19% USt.", []),
+        "1.190,00 €": ("8400 Erlöse 19% USt.", "19% USt.", ["Rechnung öffnen", "Löschen"]),
+        "-12.345,67 €": ("+ Buchungssatz zuweisen", "—", ["Bearbeiten", "Split buchen", "Beleg hochladen"]),
+    }
+    for width, result in zip(widths, hosted_layout_probe(sandbox, monkeypatch, probe), strict=True):
+        if width in (360, 390, 1280):
+            assert result["scrollWidth"] == result["width"], width
+        assert len(result["rows"]) == len(expected), width
+        assert {row["amount"]: (row["account"], row["tax"], row["actions"]) for row in result["rows"]} == expected
+        for row in result["rows"]:
+            assert row["receiptsFit"], (width, row)
+            assert row["fields"] and row["accountVisible"] and row["text"] and row["detail"], (width, row)
+            if width == 1280:
+                assert row["oneLine"], row
+        assert result["header"] is (width == 1280), width
+
+
 @pytest.mark.parametrize("width", (360, 390, 1280))
 @pytest.mark.parametrize("populated", (False, True), ids=("empty", "populated"))
 def test_hosted_dashboard_layout(sandbox, monkeypatch, conn, make_invoice, width, populated):
