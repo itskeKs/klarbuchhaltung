@@ -79,7 +79,9 @@ reporting. See the [banking walkthrough](docs/acceptance/journeys.md).
 expense account catalog and include accounts added to the active profile. The picker
 searches by account number and label. In a standard profile, use **4530 - Laufende
 Kfz-Betriebskosten** for running vehicle costs. Reopening an expense shows its saved
-account and tax settings. See the [expense account reference](docs/expense-account-presets.md).
+account and tax settings. Use the account label to show any narrower booking case, such
+as **Steuersatz laut Rechnung** for utility expenses. See the
+[expense account reference](docs/expense-account-presets.md).
 
 ## Hosted invoices and documents
 

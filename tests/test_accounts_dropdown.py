@@ -88,9 +88,15 @@ def test_shared_presets_exclude_cases_requiring_dedicated_accounting(sandbox):
     assert accounts & excluded == set()
 
 
-def test_shared_waste_preset_identifies_vat_bearing_commercial_service(sandbox):
-    waste_accounts = [account for account in core.expense_accounts({}) if account.startswith("4969 - ")]
-    assert waste_accounts == ["4969 - Gewerbliche Abfallentsorgung (mit USt.)"]
+@pytest.mark.parametrize("number, label", [
+    ("4240", "Gas, Strom, Wasser (Steuersatz laut Rechnung)"),
+    ("4640", "Abziehbare Repräsentationskosten"),
+    ("4969", "Gewerbliche Abfallentsorgung (mit USt.)"),
+    ("4985", "Sofort abziehbare Werkzeuge und Kleingeräte"),
+])
+def test_shared_presets_identify_supported_booking_cases(sandbox, number, label):
+    accounts = [account for account in core.expense_accounts({}) if account.startswith(f"{number} - ")]
+    assert accounts == [f"{number} - {label}"]
 
 
 def test_employee_travel_preset_identifies_invoiced_services(sandbox):
