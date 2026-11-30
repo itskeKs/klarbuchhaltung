@@ -56,6 +56,7 @@ bank, account, consent expiry and last completed import. A queued sync tells the
 to reload. An expired consent directs them to connect again.
 
 **Zahlungen** uses signed amounts, German number formatting and the open payment filter.
+Submitting **Zahlung hinzufügen** once adds one payment with the chosen payment method.
 When the hosted payments card is 820 px wide or narrower, bank, expense, invoice and
 private-use rows share a compact grid. This includes landscape phones with the sidebar visible.
 Put the description and signed amount on the first line and the account, tax and receipt
