@@ -120,13 +120,7 @@ def wait_for(client, path, text):
     pytest.fail(f"Expected fixture state did not appear at {path}: {text}")
 
 
-def hosted_layout_probe(sandbox, monkeypatch, probe):
-    from werkzeug.serving import make_server
-    from werkzeug.wrappers import Response
-    from app import app
-
-    monkeypatch.setitem(app.config, "KLAR_HOSTED", True)
-    monkeypatch.setitem(app.jinja_env.globals, "hosted_username", "Alex")
+def hosted_chrome():
     browsers = [shutil.which(name) for name in ("google-chrome", "chromium", "chromium-browser", "chrome")]
     browsers.append("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
     for folder in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"):
@@ -134,6 +128,17 @@ def hosted_layout_probe(sandbox, monkeypatch, probe):
             browsers.append(Path(os.environ[folder]) / "Google/Chrome/Application/chrome.exe")
     chrome = next((path for path in browsers if path and Path(path).is_file()), None)
     assert chrome, "Install Chrome or Chromium to run the hosted layout regression."
+    return chrome
+
+
+def hosted_layout_probe(sandbox, monkeypatch, probe):
+    from werkzeug.serving import make_server
+    from werkzeug.wrappers import Response
+    from app import app
+
+    monkeypatch.setitem(app.config, "KLAR_HOSTED", True)
+    monkeypatch.setitem(app.jinja_env.globals, "hosted_username", "Alex")
+    chrome = hosted_chrome()
 
     def serve(environ, start_response):
         if environ["PATH_INFO"] == "/layout-check":

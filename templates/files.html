@@ -61,7 +61,7 @@
 <p class="muted" style="font-size:12.5px;margin:14px 2px 0">Alles bleibt lokal auf diesem Gerät.</p>
 
 {# ── Review & Match Modal ── #}
-<div id="doc-modal" class="scrim" hidden style="align-items:flex-start;padding-top:40px">
+<div id="doc-modal" class="scrim responsive-dialog" hidden style="align-items:flex-start;padding-top:40px">
   <button id="dm-prev" class="dm-chev" onclick="navDoc(-1)" title="Vorheriger Beleg" style="left:max(16px,calc(50% - 560px))"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
   <button id="dm-next" class="dm-chev" onclick="navDoc(1)" title="Nächster Beleg" style="right:max(16px,calc(50% - 560px))"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
   <div class="modal modal--wide">
@@ -94,17 +94,17 @@
         {# Split / Unterbuchungen #}
         <div style="margin-top:2px"><button type="button" id="dm-split-btn" class="btn btn--outline btn--sm" style="width:100%">＋ Auf mehrere Buchungssätze aufteilen</button></div>
         <div id="dm-split" hidden style="border:1px solid var(--line-2);border-radius:14px;padding:14px;background:var(--wash)">
-          <div style="display:grid;grid-template-columns:1fr 100px 92px 62px 30px;gap:8px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3);margin-bottom:8px;padding:0 2px">
+          <div class="document-split-head" style="display:grid;grid-template-columns:var(--document-split-columns,1fr 100px 92px 62px 30px);gap:8px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-3);margin-bottom:8px;padding:0 2px">
             <span>Konto (SKR03)</span><span>Betrag</span><span>Steuer</span><span>Priv%</span><span></span>
           </div>
           <div id="dm-split-lines"></div>
-          <div class="row" style="justify-content:space-between;align-items:center;margin-top:10px">
+          <div class="row split-actions" style="justify-content:space-between;align-items:center;margin-top:10px">
             <button type="button" id="dm-addline" class="btn btn--outline btn--sm">＋ Position</button>
             <div id="dm-split-sum" class="num" style="font-size:13px"></div>
           </div>
         </div>
         <input type="hidden" name="lines" id="dm-lines">
-        <div class="row" style="justify-content:space-between;margin-top:6px">
+        <div class="row document-booking-actions" style="justify-content:space-between;margin-top:6px">
           <div class="row" style="gap:10px">
             <a class="btn btn--outline btn--sm" id="dm-open" href="#" target="_blank">Original öffnen</a>
             <button class="btn btn--danger btn--sm" type="button" onclick="docDelete()">Löschen</button>
@@ -200,11 +200,12 @@
     $('dm-split-sum').innerHTML='Summe '+fmtEur(sum)+' / Brutto '+fmtEur(curGross)+
       (Math.abs(diff)<0.01?' <span style="color:var(--green-deep);font-weight:600">✓</span>':' <span style="color:var(--coral-deep);font-weight:600">Δ '+fmtEur(diff)+'</span>'); }
   function splitRow(pre){ pre=pre||{}; const row=document.createElement('div'); row.className='dm-split-row';
-    row.style.cssText='display:grid;grid-template-columns:1fr 100px 92px 62px 30px;gap:8px;align-items:center;margin-bottom:8px';
-    row.innerHTML='<select class="select sl-cat">'+$('dm-single').querySelector('[name="category"]').innerHTML+'</select>'
-      +'<input class="input num sl-amt" inputmode="decimal" placeholder="0,00">'
-      +'<select class="select sl-vat">'+$('dm-single').querySelector('[name="vat_rate"]').innerHTML+'</select>'
-      +'<input class="input sl-priv" inputmode="numeric" value="0">'
+    row.style.cssText='display:grid;grid-template-columns:var(--document-split-columns,1fr 100px 92px 62px 30px);gap:8px;align-items:center;margin-bottom:8px';
+    const field=(label, control)=>'<div class="document-split-field"><span style="display:var(--document-split-label-display,none)">'+label+'</span>'+control+'</div>';
+    row.innerHTML=field('Konto (SKR03)', '<select class="select sl-cat" aria-label="Konto (SKR03)">'+$('dm-single').querySelector('[name="category"]').innerHTML+'</select>')
+      +field('Betrag', '<input class="input num sl-amt" aria-label="Betrag" inputmode="decimal" placeholder="0,00">')
+      +field('Steuer', '<select class="select sl-vat" aria-label="Steuer">'+$('dm-single').querySelector('[name="vat_rate"]').innerHTML+'</select>')
+      +field('Privatanteil %', '<input class="input sl-priv" aria-label="Privatanteil %" inputmode="numeric" value="0">')
       +'<button type="button" class="iconbtn sl-del" title="Entfernen"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';
     if(pre.category) row.querySelector('.sl-cat').value=pre.category;
     if(pre.amount!=null) row.querySelector('.sl-amt').value=pre.amount;

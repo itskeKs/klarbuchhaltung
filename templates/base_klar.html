@@ -700,8 +700,17 @@
         search.addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); const first=list.querySelector('.kls-opt'); if(first) first.click(); }
           else if(e.key==='Escape'){ close(); trig.focus(); } });
         function place(){ const r=trig.getBoundingClientRect();
-          panel.style.left=r.left+'px'; panel.style.width=r.width+'px';
           const gap=6, margin=12;
+          {% if hosted %}
+          const screenWidth = document.documentElement.clientWidth;
+          const minWidth = parseFloat(getComputedStyle(panel).minWidth);
+          const width = Math.min(Math.max(r.width, minWidth), screenWidth - 2 * margin);
+          const left = Math.max(margin, Math.min(r.left, screenWidth - width - margin));
+          panel.style.left = left + 'px';
+          panel.style.width = width + 'px';
+          {% else %}
+          panel.style.left=r.left+'px'; panel.style.width=r.width+'px';
+          {% endif %}
           const below=window.innerHeight-r.bottom, above=r.top;
           if(below<260 && above>below){ panel.style.top=''; panel.style.bottom=(window.innerHeight-r.top+gap)+'px';
             panel.style.maxHeight=Math.max(160, above-gap-margin)+'px'; }

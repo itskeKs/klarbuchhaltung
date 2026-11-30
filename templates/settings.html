@@ -21,7 +21,7 @@
   </div>
 </div>
 
-<div class="row" style="gap:3px;background:var(--surface);border:1px solid var(--line-2);padding:4px;border-radius:12px;margin-bottom:22px;display:inline-flex">
+<div class="row settings-tabs" style="gap:3px;background:var(--surface);border:1px solid var(--line-2);padding:4px;border-radius:12px;margin-bottom:22px;display:inline-flex">
   {% set tabs = [('appearance','Darstellung'),('preferences','Präferenzen'),('steuer','Steuer')] %}
   {% if not hosted %}{% set tabs = tabs + [('llm','LLM'),('email','E-Mail')] %}{% endif %}
   {% for id,label in tabs + [('profile','Profil')] %}

@@ -7,7 +7,7 @@
   <a class="btn btn--ghost" href="{{ url_for('invoices') }}">Abbrechen</a>
 </div>
 
-<form method="post" enctype="multipart/form-data" style="display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;align-items:start">
+<form class="invoice-form" method="post" enctype="multipart/form-data" style="display:grid;grid-template-columns:var(--invoice-form-columns,minmax(0,1.5fr) minmax(0,1fr));gap:20px;align-items:start">
 
   <div class="stack" style="gap:20px">
     <div class="card stack">
@@ -54,7 +54,7 @@
         </select>
         <p class="muted" style="font-size:12px;margin:7px 0 0">Bestimmt zusammen mit der Art die Kennzahl: EU-Dienstleistung → Kz 21, EU-Warenlieferung → Kz 41 (beide ZM-pflichtig, aber getrennt), Drittland-Ware → Kz 43 (Ausfuhr), steuerfrei → Kz 48.</p></div>
       <div class="field"><label>Rechnungsdatum</label><input class="input" type="date" name="issue_date" value="{{ today }}"></div>
-      <div class="row" style="gap:12px">
+      <div class="row invoice-period" style="gap:12px">
         <div class="field" style="flex:1"><label>Leistung von</label><input class="input" type="date" name="service_from" value="{{ today }}"></div>
         <div class="field" style="flex:1"><label>bis (optional)</label><input class="input" type="date" name="service_to"></div>
       </div>
@@ -86,12 +86,12 @@
   function itemRow(){
     const d=document.createElement('div'); d.className='row item'; d.style.gap='8px';
     d.innerHTML = `
-      <input class="input desc" name="item_desc" placeholder="Leistung" style="flex:2">
-      <input class="input num qty" name="item_qty" value="1" style="width:60px" oninput="calc()">
-      <input class="input unit" name="item_unit" placeholder="Einh." style="width:70px">
-      <input class="input num price" name="item_price" placeholder="0,00" style="width:100px" oninput="calc()">
+      <input class="input desc" aria-label="Leistung" name="item_desc" placeholder="Leistung" style="flex:2">
+      <input class="input num qty" aria-label="Menge" name="item_qty" value="1" style="width:60px" oninput="calc()">
+      <input class="input unit" aria-label="Einheit" name="item_unit" placeholder="Einh." style="width:70px">
+      <input class="input num price" aria-label="Einzelpreis" name="item_price" placeholder="0,00" style="width:100px" oninput="calc()">
       <input class="input num rate" name="item_rate" value="`+DEF_RATE+`" style="width:60px" title="USt %">
-      <button class="iconbtn" type="button" onclick="this.parentElement.remove();calc()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>`;
+      <button class="iconbtn" type="button" aria-label="Position entfernen" onclick="this.parentElement.remove();calc()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>`;
     return d;
   }
   function addItem(){ document.getElementById('items').appendChild(itemRow()); }

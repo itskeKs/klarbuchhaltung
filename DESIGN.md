@@ -30,7 +30,10 @@ hide standalone-only actions. Keep principal actions and feedback usable on narr
 At hosted viewport widths up to 700 px, stack shared card and field grids in reading order.
 On Overview, the two chart columns and three detail columns also stack at these widths.
 Keep chart legends and tax amounts readable with their labels inside each card.
-Place page actions below their heading and let groups of controls wrap within the page.
+Place page actions below their heading when space is tight and let grouped controls wrap.
+The mobile menu opens above the current page without moving its content or scroll position.
+Keep settings tabs and the payments selection toolbar inside the viewport in both orientations.
+Scrollable dialogs keep the final action reachable, including at short landscape heights.
 Verify changed views in a real browser at desktop width and 360 px with synthetic data.
 Attach before and after evidence to the PR.
 
@@ -76,3 +79,14 @@ Show **E-Mail vorbereiten** on outgoing invoices with a PDF. Prefill the recipie
 available, open the draft in the user's email application and offer a PDF download to attach.
 When users book an uploaded document independently, ask for its gross amount and date.
 When linked to an open outgoing payment, use that payment's amount and date.
+
+On narrow cards, wrap invoice identifiers and parties while keeping amounts, status and row
+actions together. Recurring schedules keep the customer, interval, next run and amount in one
+entry. Stack the service description or allocation account above the numeric controls when an
+editor row is narrow. Keep the allocation sum and final action within the dialog.
+
+## Hosted reports
+
+Keep each VAT row's description, identifiers, tax base and tax together. In a narrow report,
+give the description its own line and label the values inside the row. Keep the report close
+control inside the dialog at every supported width.
