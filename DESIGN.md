@@ -32,6 +32,7 @@ On Overview, the two chart columns and three detail columns also stack at these 
 Keep chart legends and tax amounts readable with their labels inside each card.
 Place page actions below their heading when space is tight and let grouped controls wrap.
 The mobile menu opens above the current page without moving its content or scroll position.
+On short landscape screens the sidebar scrolls independently down to the account menu.
 Keep settings tabs and the payments selection toolbar inside the viewport in both orientations.
 Scrollable dialogs keep the final action reachable, including at short landscape heights.
 Verify changed views in a real browser at desktop width and 360 px with synthetic data.
@@ -87,6 +88,7 @@ editor row is narrow. Keep the allocation sum and final action within the dialog
 
 ## Hosted reports
 
-Keep each VAT row's description, identifiers, tax base and tax together. In a narrow report,
+Keep each VAT row's description, identifiers, tax base and tax together. Show a secondary
+tax identifier only when the report supplies one. In a narrow report,
 give the description its own line and label the values inside the row. Keep the report close
 control inside the dialog at every supported width.

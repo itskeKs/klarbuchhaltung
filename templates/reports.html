@@ -112,7 +112,7 @@
             <span class="num vat-cell" style="font-size:11.5px;font-weight:600;color:var(--ink-2);background:var(--wash);border-radius:6px;padding:5px 0;text-align:center"><span class="vat-cell-label" hidden>Kz </span>{{ num }}</span>
             {% if base is not none %}<span class="num vat-cell" style="font-size:12.5px;font-weight:600;background:var(--surface);border:1px solid var(--field-border);border-radius:6px;padding:5px 8px;text-align:right"><span class="vat-cell-label" hidden>Bemessung </span>{{ base|eur }}</span>
             {% else %}<span></span>{% endif %}
-            {% if tax is not none %}<span class="num vat-cell" style="font-size:11.5px;font-weight:600;color:var(--ink-2);background:var(--wash);border-radius:6px;padding:5px 0;text-align:center"><span class="vat-cell-label" hidden>Kz </span>{{ kztax or 'a' }}</span>
+            {% if tax is not none %}{% if kztax or not hosted %}<span class="num vat-cell" style="font-size:11.5px;font-weight:600;color:var(--ink-2);background:var(--wash);border-radius:6px;padding:5px 0;text-align:center"><span class="vat-cell-label" hidden>Kz </span>{{ kztax or 'a' }}</span>{% else %}<span></span>{% endif %}
             <span class="num vat-cell" style="font-size:12.5px;font-weight:600;background:var(--surface);border:1px solid var(--field-border);border-radius:6px;padding:5px 8px;text-align:right"><span class="vat-cell-label" hidden>Steuer </span>{{ tax|eur }}</span>
             {% else %}<span></span><span></span>{% endif %}
           </div>

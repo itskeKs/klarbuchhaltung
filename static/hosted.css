@@ -68,6 +68,7 @@
 }
 
 @media (max-height: 500px) {
+  .kl-side { overflow-y: auto; }
   #doc-modal, #rep-modal { padding-top: var(--s-4) !important; }
 }
 

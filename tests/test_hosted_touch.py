@@ -302,6 +302,7 @@ def test_touch_populated_report(phone, conn, report):
     phone.wait("Boolean(document.querySelector('#rm-body') && !document.querySelector('#rm-body').hidden)")
     if report == "ustva":
         row = '.rep-body[data-r="ustva"] div:has(> span:nth-child(5)):has(> span:nth-child(2).num)'
+        assert phone.text(f"{row} > span:nth-child(4)").strip() == ""
         for expected in ("Steuerpflichtige Umsätze 19 %", "81", "100,00 €", "19,00 €"):
             assert expected in phone.text(row)
         phone.fits(f"{row} > span", "#rep-modal .modal__body")
@@ -332,7 +333,10 @@ def test_touch_settings_tabs(phone):
 def test_touch_navigation_keeps_content_in_place(phone):
     phone.open("/")
     if phone.width > 700:
-        assert phone.evaluate("!!document.querySelector('#klar-navigation').getClientRects().length")
+        phone.tap("#klar-navigation .kl-user")
+        phone.wait("getComputedStyle(document.querySelector('.kl-menu')).opacity === '1'")
+        phone.tap("#klar-navigation a[href='/settings']")
+        phone.wait("document.querySelector('.settab[data-tab=profile]') !== null")
         return
     position = "[scrollY, document.querySelector('h1').getBoundingClientRect().top]"
     for scroll in (0, 120):
