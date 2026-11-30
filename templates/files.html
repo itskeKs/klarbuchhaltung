@@ -217,7 +217,9 @@
       +field('Steuer', '<select class="select sl-vat" aria-label="Steuer">'+$('dm-single').querySelector('[name="vat_rate"]').innerHTML+'</select>')
       +field('Privatanteil %', '<input class="input sl-priv" aria-label="Privatanteil %" inputmode="numeric" value="0">')
       +'<button type="button" class="iconbtn sl-del" title="Entfernen"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';
-    row.querySelector('.sl-cat').value=pre.category ?? accountSelect.dataset.splitDefault;
+    const account = row.querySelector('.sl-cat');
+    account.value=pre.category ?? accountSelect.dataset.splitDefault;
+    klarClearVatAfterAccountChange(account, row.querySelector('.sl-vat'));
     if(pre.amount!=null) row.querySelector('.sl-amt').value=pre.amount;
     row.querySelector('.sl-priv').value=(pre.private_share!=null?pre.private_share:'0');
     row.querySelector('.sl-amt').addEventListener('input',updateSplitSum);
@@ -282,6 +284,8 @@
     }catch(e){ book.disabled=false; book.textContent='Verbuchen & weiter'; }
   }
   document.addEventListener('DOMContentLoaded',()=>{ $('dm-form').addEventListener('submit',bookDoc);
+    const single = $('dm-single');
+    klarClearVatAfterAccountChange(single.querySelector('[name="category"]'), single.querySelector('[name="vat_rate"]'));
     {% if hosted %}
     $('dm-tx').addEventListener('change',updateHostedFields);
     $('dm-amount').addEventListener('input',updateHostedFields);

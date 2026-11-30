@@ -276,7 +276,7 @@ def test_hosted_open_payment_requires_own_vat_choice_even_with_matching_rule(
     account = "4980 - Sonstiges"
     learned_account = account if account_available else "0480 - GWG"
     previous_id = core.create_manual_transaction(conn, payment_date, "Fixture Fuel", -119)
-    core.create_expense_from_tx(conn, previous_id, learned_account, learned_rate)
+    core.create_expense_from_tx(conn, previous_id, learned_account, learned_rate, private_share=40)
     prior = dict(core.list_expenses(conn)[0])
     payment_id = core.create_manual_transaction(conn, payment_date, "Fixture Fuel", -60)
     probe = """<iframe src="/zahlungen" width="360" height="740"></iframe><pre></pre><script>
@@ -294,15 +294,17 @@ def test_hosted_open_payment_requires_own_vat_choice_even_with_matching_rule(
             const blocked = !form.dispatchEvent(new Event('submit', {cancelable:true}));
             const rate = doc.querySelector('#ef-vat').value;
             const selected = doc.querySelector('#ef-tax [aria-pressed="true"]')?.textContent ?? null;
-            return [doc.querySelector('#ef-category').value, rate, selected, blocked, error];
+            return [doc.querySelector('#ef-category').value, rate, selected, blocked, error,
+                    doc.querySelector('#ef-private').value];
           });
           const available = Boolean(doc.querySelector('#ef-tax button[data-v="%d"]:not([hidden])'));
           let splitAccounts = null;
+          assign.click();
           if (!%s) {
             detail.closest('.tx-detail').querySelector('button[onclick="openSplit(this)"]').click();
             splitAccounts = [...doc.querySelectorAll('#split-rows [name=split_category]')].map(select => select.value);
             doc.querySelector('#split-modal .modal__head button').click();
-            detail.click();
+            assign.click();
             doc.querySelector('#ef-skr-trigger').click();
             const choices = [...doc.querySelectorAll('#ef-skr-list .bs-opt')];
             if (choices.some(option => option.dataset.full === '0480 - GWG')) { report('unavailable account offered'); return; }
@@ -313,9 +315,10 @@ def test_hosted_open_payment_requires_own_vat_choice_even_with_matching_rule(
           form.querySelector('button[type=submit]').click();
         };
     </script>""" % (payment_id, learned_rate, json.dumps(account_available))
+    expected = ([account, "", None, True, "Bitte Steuer wählen."] if account_available
+                else ["", "", None, True, "Bitte ein SKR-Konto wählen."])
     assert hosted_layout_probe(sandbox, monkeypatch, probe) == [
-        [[account, "", None, True, "Bitte Steuer wählen."] if account_available
-          else ["", "", None, True, "Bitte ein SKR-Konto wählen."]] * 2,
+        [expected + ["0"], expected + ["40"]],
         True, None if account_available else ["", ""],
     ]
     earlier, expense = core.list_expenses(conn)
@@ -325,6 +328,56 @@ def test_hosted_open_payment_requires_own_vat_choice_even_with_matching_rule(
     cfg = core.load_config()
     quarter = (today.month - 1) // 3 + 1
     assert core.vat_data(conn, cfg, today.year, quarter)["vorsteuer"] == Decimal(str(prior["vat"]))
+
+
+@pytest.mark.parametrize("booked", [True, False], ids=["booked-expense", "open-payment"])
+def test_hosted_payment_account_change_requires_fresh_vat(sandbox, monkeypatch, conn, booked):
+    import core
+
+    today = date.today()
+    day = today.isoformat()
+    initial_account = "4920 - Telefon"
+    deposit_account = "1525 - Geleistete Kaution"
+    core.add_custom_account(deposit_account)
+    tid = core.create_manual_transaction(conn, day, "Fixture payment", -119)
+    if booked:
+        core.create_expense_from_tx(conn, tid, initial_account, 19)
+
+    probe = """<iframe src="/zahlungen" width="360" height="740"></iframe><pre></pre><script>
+        const frame = document.querySelector('iframe');
+        frame.onload = () => {
+          const doc = frame.contentDocument;
+          const state = () => [doc.querySelector('#ef-vat').value, doc.querySelector('#ef-vatkind').value,
+            doc.querySelector('#ef-tax [aria-pressed="true"]')?.dataset.k ?? null];
+          const chooseAccount = account => {
+            doc.querySelector('#ef-skr-trigger').click();
+            [...doc.querySelectorAll('#ef-skr-list .bs-opt')].find(b => b.dataset.full === account).click();
+          };
+          doc.querySelector(%s).click();
+          if (!%s) doc.querySelector('#ef-tax [data-k="rc_eu"]').click();
+          const initial = state();
+          chooseAccount(%s);
+          const same = state();
+          chooseAccount(%s);
+          const different = state();
+          let error;
+          frame.contentWindow.klarAlert = msg => { error = msg; };
+          const form = doc.querySelector('#edit-form');
+          const blocked = !form.dispatchEvent(new Event('submit', {cancelable:true}));
+          doc.querySelector('#ef-tax [data-v="0"]').click();
+          frame.onload = () => document.querySelector('pre').textContent = JSON.stringify([initial, same, different, blocked, error]);
+          form.querySelector('button[type=submit]').click();
+        };
+    </script>""" % (json.dumps('.skrbox[data-kind="expense"]' if booked else '.skr-assign'),
+                     json.dumps(booked), json.dumps(initial_account), json.dumps(deposit_account))
+    kind = "domestic" if booked else "rc_eu"
+    assert hosted_layout_probe(sandbox, monkeypatch, probe) == [
+        ["19", kind, kind], ["19", kind, kind], ["", "", None], True, "Bitte Steuer wählen.",
+    ]
+    expense, = core.list_expenses(conn)
+    assert (expense["category"], expense["gross"], expense["vat_rate"], expense["vat"]) == (deposit_account, 119, 0, 0)
+    quarter = (today.month - 1) // 3 + 1
+    assert core.vat_data(conn, core.load_config(), today.year, quarter)["vorsteuer"] == 0
 
 
 @pytest.fixture

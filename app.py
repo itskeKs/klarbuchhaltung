@@ -563,8 +563,14 @@ def expense_update(eid):
             core.book_expense_as_category(conn, eid, action)
             flash(f"Als „{core.TX_CATEGORIES[action]}“ umgebucht.", "ok")
         else:
-            core.update_expense(conn, eid, category=f.get("category") or None,
-                                vat_rate=f.get("vat_rate") or None,
+            category = f.get("category") or None
+            rate = f.get("vat_rate") or None
+            if category is not None and rate is None:
+                current = conn.execute("SELECT category FROM expenses WHERE id = ?", (eid,)).fetchone()
+                if current and current["category"] != category:
+                    raise _ExpenseVatRequired()
+                category = None
+            core.update_expense(conn, eid, category=category, vat_rate=rate,
                                 private_share=f.get("private_share") or None,
                                 vat_kind=f.get("vat_kind") or None)
             flash("Buchung aktualisiert.", "ok")

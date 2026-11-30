@@ -81,6 +81,7 @@ searches by account number and label. In a standard profile, use **4530 - Laufen
 Kfz-Betriebskosten** for running vehicle costs. Reopening an expense shows its saved
 account and tax settings. Leave the tax choice unset for every new expense, including
 one with a matching rule. Require a tax choice for each split position with an amount.
+Switching accounts clears the tax choice for the affected booking or split position.
 Zero is an explicit choice. A previously selected rate can still appear as an option.
 A rule may prefill an account that remains in the catalog. If its account is unavailable,
 show **Konto wählen** and require a current account. Use the account label to show a
@@ -96,6 +97,7 @@ When linked to an open outgoing payment, use that payment's amount and date.
 For a new receipt, start with **Steuer wählen**, including when a vendor rule matches.
 Prefill a learned account only while it is available in the active profile. When an
 account is unavailable, show **Konto wählen** in the receipt and its split positions.
+Clear the receipt or split position's tax choice when its account changes.
 
 On narrow cards, wrap invoice identifiers and parties while keeping amounts, status and row
 actions together. Recurring schedules keep the customer, interval, next run and amount in one

@@ -171,7 +171,7 @@
           {% else %}
           {% set suggested_expense = t.st.action == 'expense' and not t.is_income %}
           <button class="skr-assign" onclick="openEdit(this)"
-                  data-tid="{{ t.id }}" data-action="{{ 'expense' if suggested_expense else '' }}" data-cat="{{ t.st.category if suggested_expense else '' }}" data-vat="{{ t.st.vat_rate if suggested_expense else '' }}" data-vatkind="{{ t.st.vat_kind if suggested_expense else 'domestic' }}" data-private="{{ t.st.private_share if suggested_expense else 0 }}" data-income="{{ '1' if t.is_income else '0' }}" data-eur="{{ '1' if t.currency == 'EUR' else '0' }}" data-title="{{ (t.description or '—')|replace('"', ' ') }} · {{ t.date|de_date }}">+ Buchungssatz zuweisen</button>
+                  data-tid="{{ t.id }}" data-action="{{ 'expense' if suggested_expense else '' }}" data-cat="{{ t.st.category if suggested_expense else '' }}" data-vat="{{ t.st.vat_rate if suggested_expense else '' }}" data-vatkind="{{ t.st.vat_kind if suggested_expense else 'domestic' }}" data-private="0" data-income="{{ '1' if t.is_income else '0' }}" data-eur="{{ '1' if t.currency == 'EUR' else '0' }}" data-title="{{ (t.description or '—')|replace('"', ' ') }} · {{ t.date|de_date }}">+ Buchungssatz zuweisen</button>
           {% endif %}
         </div>
         <div style="width:120px;flex-shrink:0"><span style="display:inline-block;font-size:12px;font-weight:500;color:#3C3E49;border:1px solid var(--field-border);border-radius:8px;padding:6px 9px;background:var(--surface);white-space:nowrap">{{ t.tax }}</span></div>
@@ -217,7 +217,7 @@
       <input type="hidden" name="action" id="ef-action">
       <input type="hidden" name="category" id="ef-category">
       <input type="hidden" name="vat_rate" id="ef-vat">
-      <input type="hidden" name="vat_kind" id="ef-vatkind" value="domestic">
+      <input type="hidden" name="vat_kind" id="ef-vatkind">
       <input type="hidden" name="invoice_id" id="ef-invoiceid">
       <div style="padding:4px 24px;display:flex;flex-direction:column;gap:18px">
         {# Aktion segmented #}
@@ -393,6 +393,8 @@
 <style>
   #ef-expense-fields[hidden], #ef-direct-income[hidden], #ef-reopen[hidden] { display:none !important; }
   #ef-skr-no:empty { display:none; }
+  #split-rows .kls:has([name=split_category]) { min-width:0; }
+  #split-rows .kls:has([name=split_vat]) { flex-shrink:0; }
   #split-rows .kls:has([name=split_vat]) .kls-label { white-space:normal; overflow-wrap:anywhere; }
   .tx-item .txn{ cursor:pointer; }
   .tx-item.open .chev{ transform:rotate(180deg); color:var(--ink); }
@@ -472,7 +474,10 @@
     });
     document.getElementById('ef-skr-list').replaceChildren(...options);
   }
-  function bsPickSkr(el){ document.getElementById('ef-category').value=el.dataset.full;
+  function bsPickSkr(el){
+    const category = document.getElementById('ef-category');
+    if(category.value !== el.dataset.full) bsSetTax('', '', null);
+    category.value=el.dataset.full;
     document.getElementById('ef-skr-no').textContent=el.dataset.no; document.getElementById('ef-skr-name').textContent=el.dataset.name;
     document.getElementById('ef-skr-panel').hidden=true;
     const trigger = document.getElementById('ef-skr-trigger');
@@ -498,11 +503,13 @@
     saved.textContent = kind === 'domestic' ? `${rate}% VSt.` : `${choices[0].textContent} · ${rate}%`;
     return saved;
   }
-  function bsTax(btn){ bsMarkTax(btn);
-    document.getElementById('ef-vat').value = btn.dataset.v==='19i'?'19':btn.dataset.v;
-    const k = btn.dataset.k||'domestic';
-    document.getElementById('ef-vatkind').value = k;
-    document.getElementById('ef-tax-hint').textContent = VK_HINT[k]||''; }
+  function bsSetTax(rate, kind, pill){
+    bsMarkTax(pill);
+    document.getElementById('ef-vat').value = rate;
+    document.getElementById('ef-vatkind').value = kind;
+    document.getElementById('ef-tax-hint').textContent = rate ? (VK_HINT[kind] || '') : 'Bitte Steuer wählen.';
+  }
+  function bsTax(btn){ bsSetTax(btn.dataset.v==='19i'?'19':btn.dataset.v, btn.dataset.k||'domestic', btn); }
   function bsPickInv(id,label){ document.getElementById('ef-invoiceid').value=id; const l=document.getElementById('ef-inv-label');
     l.textContent=label; l.style.color=id?'var(--ink)':'var(--ink-3)'; document.getElementById('ef-inv-panel').hidden=true;
     updateBookingFields(); }
@@ -558,11 +565,7 @@
     const savedKind = d.vatkind || 'domestic';
     const savedChoice = bsSavedTaxChoice(savedRate, savedKind);
     const vat = editingExpense ? savedRate : '';
-    const vk = vat ? savedKind : 'domestic';
-    document.getElementById('ef-vat').value=vat;
-    document.getElementById('ef-vatkind').value=vk;
-    bsMarkTax(vat ? savedChoice : null);
-    document.getElementById('ef-tax-hint').textContent = vat ? (VK_HINT[vk] || '') : 'Bitte Steuer wählen.';
+    bsSetTax(vat, vat ? savedKind : '', vat ? savedChoice : null);
     document.getElementById('ef-private').value=d.private||'0';
     document.getElementById('ef-skr-panel').hidden=true; document.getElementById('ef-inv-panel').hidden=true;
     document.getElementById('ef-skr-trigger').setAttribute('aria-expanded', 'false');
@@ -579,7 +582,9 @@
       +'<button class="iconbtn" type="button" aria-label="Position entfernen" onclick="this.parentElement.remove();splitSum()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>';
     const accounts = SPLIT_ACCOUNTS.map(account => new Option(account, account));
     if(document.getElementById('split-form').dataset.needsAccount === 'true') accounts.unshift(new Option('Konto wählen', ''));
-    d.querySelector('select').replaceChildren(...accounts);
+    const account = d.querySelector('[name=split_category]');
+    account.replaceChildren(...accounts);
+    klarClearVatAfterAccountChange(account, d.querySelector('[name=split_vat]'));
     document.getElementById('split-rows').appendChild(d);
     if(window.klarEnhanceSelects) klarEnhanceSelects(d);
   }

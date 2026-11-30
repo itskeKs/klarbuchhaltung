@@ -267,9 +267,41 @@ def test_touch_split_imported_debit(phone, conn):
         phone.tap(f"{selector} .kls-trigger")
         phone.tap(f".kls-panel:not([hidden]) .kls-opt:nth-child({option})")
         assert phone.text(f"{selector} .kls-label") == rate
+    phone.tap(".split-row:first-child .kls:has([name=split_category]) .kls-trigger")
+    phone.tap(".kls-panel:not([hidden]) .kls-opt:nth-child(2)")
+    first_rate = ".split-row:first-child .kls:has([name=split_vat])"
+    assert phone.text(f"{first_rate} .kls-label") == "Steuer wählen"
+    phone.tap(f"{first_rate} .kls-trigger")
+    phone.tap(".kls-panel:not([hidden]) .kls-opt:nth-child(2)")
     phone.tap("#split-form button[type='submit']")
     phone.wait("document.querySelector('.kl-flash.ok')?.innerText.includes('in 2 Positionen gesplittet')")
     assert sorted((item["gross"], item["vat_rate"]) for item in core.list_expenses(conn)) == [(19, 0), (100, 19)]
+
+
+def test_touch_receipt_account_change_requires_fresh_vat(phone, conn):
+    did = core.add_document(conn, b"%PDF-1.4\n", "Büromaterial.pdf", vendor="Fixture",
+                            amount=119, doc_date=DAY, status="to_review")
+    phone.open("/files")
+    phone.tap(f".doc-row[data-id='{did}'] button")
+    rate = "#dm-single .kls:has([name=vat_rate])"
+    account = "#dm-single .kls:has([name=category])"
+    panel = ".kls-panel:not([hidden])"
+    phone.tap(f"{rate} .kls-trigger")
+    phone.tap(f"{panel} .kls-opt:nth-child(2)")
+    phone.tap(f"{account} .kls-trigger")
+    phone.tap(f"{panel} .kls-opt:nth-child(2)")
+    assert phone.text(f"{rate} .kls-label") == "19% VSt."
+    phone.tap(f"{account} .kls-trigger")
+    phone.tap(f"{panel} .kls-opt:nth-child(3)")
+    assert phone.text(f"{rate} .kls-label") == "Steuer wählen"
+    phone.tap("#dm-book")
+    assert phone.text("#dm-error") == "Bitte Steuer wählen."
+    phone.tap(f"{rate} .kls-trigger")
+    phone.tap(f"{panel} .kls-opt:nth-child(4)")
+    phone.tap('#dm-book')
+    phone.wait("document.querySelector('.doc-row')?.dataset.status === 'matched'")
+    expense, = core.list_expenses(conn)
+    assert (expense["category"], expense["vat_rate"], expense["vat"]) == ("4930 - Bürobedarf", 0, 0)
 
 
 def test_touch_split_unbooked_receipt(phone, conn):
@@ -293,6 +325,12 @@ def test_touch_split_unbooked_receipt(phone, conn):
         phone.tap(f".dm-split-row:{row} .kls:has(.sl-vat) .kls-trigger")
         phone.fits(vat_options, ".kl-shell")
         phone.tap(f"{vat_options} .kls-opt:nth-child({option})")
+    phone.tap(".dm-split-row:last-child .kls:has(.sl-cat) .kls-trigger")
+    phone.tap(f"{vat_options} .kls-opt:nth-child(3)")
+    last_rate = ".dm-split-row:last-child .kls:has(.sl-vat)"
+    assert phone.text(f"{last_rate} .kls-label") == "Steuer wählen"
+    phone.tap(f"{last_rate} .kls-trigger")
+    phone.tap(f"{vat_options} .kls-opt:nth-child(3)")
     assert phone.evaluate("document.querySelector('.dm-split-row:last-child .sl-vat').value") == "7"
     phone.fits(tax_labels, "#dm-split")
     assert "Summe €119,00 / Brutto €119,00" in phone.text("#dm-split-sum")

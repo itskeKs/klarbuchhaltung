@@ -77,6 +77,23 @@ def test_payment_expense_requires_vat_before_reset(client, conn, rate):
     assert "Bitte Steuer wählen." in response.get_data(as_text=True)
 
 
+def test_expense_account_change_requires_new_vat_choice(client, conn):
+    tid = core.create_manual_transaction(conn, date.today().isoformat(), "Fixture", -119)
+    core.create_expense_from_tx(conn, tid, "4930 - Bürobedarf", 19)
+    deposit = "1525 - Geleistete Kaution"
+    core.add_custom_account(deposit)
+    prior = dict(core.list_expenses(conn)[0])
+    path = f"/expenses/{prior['id']}/update"
+    client.post(path, data={"category": prior["category"]})
+    response = client.post(path, data={"category": deposit}, follow_redirects=True)
+
+    assert dict(core.list_expenses(conn)[0]) == prior
+    assert "Bitte Steuer wählen." in response.get_data(as_text=True)
+    client.post(path, data={"category": deposit, "vat_rate": "0", "vat_kind": "domestic"})
+    expense, = core.list_expenses(conn)
+    assert (expense["category"], expense["vat_rate"], expense["vat"]) == (deposit, 0, 0)
+
+
 @pytest.mark.parametrize("rates", [["0", ""], ["0"], ["0", "invalid"]])
 def test_payment_split_requires_vat_for_each_used_row(client, conn, rates):
     tid = core.create_manual_transaction(conn, date.today().isoformat(), "Supplies", -179)
