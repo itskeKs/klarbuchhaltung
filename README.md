@@ -239,9 +239,10 @@ einem Rutsch festsetzen.
 
 ### Kontenrahmen
 
-Ausgaben bekommen ein Konto aus einem SKR03-orientierten Katalog. Der Katalog
-steht in der `config.toml` unter `[bookkeeping] expense_accounts` im Format
-`"Nr - Bezeichnung"` und lässt sich frei anpassen; die EÜR gruppiert danach.
+**Kategorien** and **Zahlungen** use a shared SKR03 expense catalog. In `config.toml`,
+`[bookkeeping] expense_accounts` can override the catalog with a list of `"Number - Label"`
+strings. The EÜR groups expenses by their saved category. See the
+[expense account reference](docs/expense-account-presets.md).
 
 ### Rechnungen importieren (CSV)
 

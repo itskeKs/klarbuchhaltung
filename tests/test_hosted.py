@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing
 from datetime import date, datetime, timedelta, timezone
+from html import unescape
 import csv
 import io
 import json
@@ -188,6 +189,64 @@ def test_hosted_manual_payment_submits_csrf_and_saves_cash(sandbox, monkeypatch,
     assert hosted_layout_probe(sandbox, monkeypatch, probe) == ["fixture-form-token", 1]
     rows = conn.execute("SELECT description, amount, tx_type FROM transactions").fetchall()
     assert [tuple(row) for row in rows] == [("Manual receipt", 17, "Kasse")]
+
+
+def test_hosted_fuel_expense_uses_shared_account_on_save_and_reopen(sandbox, monkeypatch, conn):
+    import core
+
+    config = core.CONFIG_PATH.read_text(encoding="utf-8").split("[bookkeeping]", 1)[0]
+    core.CONFIG_PATH.write_text(config, encoding="utf-8")
+    today = date.today()
+    payment_date = today.isoformat()
+    payment_id = core.create_manual_transaction(conn, payment_date, "Fuel payment", -119)
+    custom_account = '4998 - Betrieb & Büro "Nord" \\ Süd'
+    core.add_custom_account(custom_account)
+
+    probe = """<iframe src="/zahlungen" width="360" height="740"></iframe><pre></pre><script>
+        const frame = document.querySelector('iframe');
+        const report = (...values) => document.querySelector('pre').textContent = JSON.stringify(values);
+        frame.onload = () => {
+          const doc = frame.contentDocument;
+          doc.querySelector('button[onclick="openSplit(this)"]').click();
+          const splitOption = [...doc.querySelector('select[name=split_category]').options]
+            .find(o => o.value.startsWith('4998 - '));
+          doc.querySelector('#split-modal .modal__head button').click();
+          doc.querySelector('.skr-assign').click();
+          doc.querySelector('#ef-skr-wrap .bs-trigger').click();
+          const custom = [...doc.querySelectorAll('#ef-skr-list .bs-opt')]
+            .find(o => o.dataset.full.startsWith('4998 - '))?.dataset.full;
+          const search = doc.querySelector('#ef-skr-q');
+          search.value = '4530';
+          search.dispatchEvent(new Event('input'));
+          const option = doc.querySelector('#ef-skr-list .bs-opt');
+          if (!option) { report('missing fuel preset'); return; }
+          const selected = option.dataset.full;
+          option.click();
+          frame.onload = () => {
+            const reopened = frame.contentDocument;
+            reopened.querySelector('.skrbox[data-kind="expense"]').click();
+            report(selected, reopened.querySelector('#ef-category').value,
+                   reopened.querySelector('#ef-vat').value, custom,
+                   splitOption.value, splitOption.textContent);
+          };
+          doc.querySelector('#edit-form button[type=submit]').click();
+        };
+    </script>"""
+    fuel_account = "4530 - Laufende Kfz-Betriebskosten"
+    selected, reopened, rate, *custom_labels = hosted_layout_probe(sandbox, monkeypatch, probe)
+    assert (selected, reopened, rate) == (fuel_account, fuel_account, "19")
+    assert [unescape(label) for label in custom_labels] == [custom_account] * 3
+
+    payment = core.get_transaction(conn, payment_id)
+    expense, = core.list_expenses(conn)
+    assert (payment["category"], payment["expense_id"]) == ("ausgabe", expense["id"])
+    assert (expense["category"], expense["net"], expense["vat"]) == (fuel_account, 100, 19)
+    cfg = core.load_config()
+    euer = core.euer(conn, cfg, payment_date, payment_date)
+    assert euer["by_cat"] == [(fuel_account, 100)]
+    assert euer["betriebsausgaben"] == 119
+    quarter = (today.month - 1) // 3 + 1
+    assert core.vat_data(conn, cfg, today.year, quarter)["vorsteuer"] == 19
 
 
 def test_hosted_mobile_shared_layout(sandbox, monkeypatch):

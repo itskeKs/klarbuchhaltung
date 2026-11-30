@@ -104,7 +104,7 @@
     </div>
     {% elif t.kind != 'bank' %}
     {# ── Gebuchte Ausgabe / Rechnung (aus BHB/DATEV oder App) – editierbar, mit Beleg ── #}
-    {% set _cat = t.skr_no ~ (' - ' ~ t.skr_name if t.skr_name else '') %}
+    {% set _cat = t.category %}
     {% set _title = (t.text or '—')|replace('"', ' ') ~ ' · ' ~ t.date|de_date %}
     <div class="tx-item" data-kind="{{ 'in' if t.is_income else 'out' }}" data-uncat="0" data-text="{{ t.search }}">
       <div class="txn tx-row" onclick="txToggle(this)">
@@ -233,15 +233,22 @@
         </div>
         {# SKR03 custom dropdown #}
         <div id="ef-skr-wrap" style="position:relative">
-          <label style="display:block;font-size:13px;font-weight:600;color:#3C3E49;margin-bottom:8px">SKR03-Konto</label>
-          <div class="bs-trigger" onclick="bsToggle('skr')">
+          <label id="ef-skr-label" for="ef-skr-trigger" style="display:block;font-size:13px;font-weight:600;color:#3C3E49;margin-bottom:8px">SKR03-Konto</label>
+          <button id="ef-skr-trigger" class="bs-trigger" type="button" aria-controls="ef-skr-panel" aria-expanded="false" aria-labelledby="ef-skr-label ef-skr-no ef-skr-name" onclick="bsToggle('skr')">
             <span style="display:inline-flex;align-items:center;gap:10px;min-width:0"><span class="num" id="ef-skr-no" style="font-size:12px;font-weight:600;color:var(--accent-deep);background:var(--accent-tint);padding:3px 8px;border-radius:7px;flex-shrink:0"></span><span id="ef-skr-name" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span></span>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9599A8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-          </div>
+          </button>
           <div id="ef-skr-panel" class="bs-panel" hidden>
-            <div style="display:flex;align-items:center;gap:9px;padding:8px 10px 10px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#9599A8" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg><input id="ef-skr-q" oninput="bsSkrFilter()" placeholder="Konto suchen…" style="flex:1;border:none;outline:none;font:400 14px var(--font-ui);background:transparent"></div>
+            <div style="display:flex;align-items:center;gap:9px;padding:8px 10px 10px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#9599A8" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg><input id="ef-skr-q" oninput="bsSkrFilter()" aria-label="Konto suchen" placeholder="Konto suchen…" style="flex:1;border:none;font:400 14px var(--font-ui);background:transparent"></div>
             <div id="ef-skr-list"></div>
           </div>
+          <template id="ef-skr-option">
+            <button class="bs-opt" type="button" onclick="bsPickSkr(this)">
+              <span class="num" style="font-size:12px;font-weight:600;color:var(--ink-2);width:48px;flex-shrink:0"></span>
+              <span style="font-size:14px;flex:1;min-width:0;overflow-wrap:anywhere"></span>
+              <svg class="bs-skr-check" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-deep)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            </button>
+          </template>
         </div>
         {# Steuer + Privatanteil #}
         <div id="ef-expense-fields" style="display:grid;grid-template-columns:1.5fr 1fr;gap:18px;align-items:start">
@@ -399,6 +406,11 @@
   .bs-opt{ display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:10px; cursor:pointer; }
   .bs-opt:hover{ background:var(--surface-2); }
   .bs-opt.on{ background:var(--accent-tint); }
+  #ef-skr-trigger, #ef-skr-list button { width:100%; font:inherit; color:inherit; text-align:left; }
+  #ef-skr-list button { background:transparent; border:0; }
+  #ef-skr-list button:hover { background:var(--surface-2); }
+  #ef-skr-list button.on { background:var(--accent-tint); }
+  .bs-opt:not(.on) .bs-skr-check { display:none; }
 </style>
 <script>
   let txFilterKind = 'all';
@@ -438,13 +450,29 @@
     {% endif %}
   }
   function bsToggle(w){ const p=document.getElementById('ef-'+w+'-panel'); const o=document.getElementById('ef-'+(w==='skr'?'inv':'skr')+'-panel'); if(o)o.hidden=true;
-    p.hidden=!p.hidden; if(!p.hidden && w==='skr'){ const q=document.getElementById('ef-skr-q'); q.value=''; bsSkrFilter(); setTimeout(()=>q.focus(),20); } }
-  function bsSkrFilter(){ const q=(document.getElementById('ef-skr-q').value||'').toLowerCase(); const cur=document.getElementById('ef-category').value;
-    document.getElementById('ef-skr-list').innerHTML = bsSkrItems().filter(k=>!q||k.full.toLowerCase().includes(q)).map(k=>
-      '<div class="bs-opt'+(k.full===cur?' on':'')+'" onclick="bsPickSkr(this)" data-no="'+k.no+'" data-name="'+k.name+'" data-full="'+k.full.replace(/"/g,'&quot;')+'"><span class="num" style="font-size:12px;font-weight:600;color:var(--ink-2);width:48px;flex-shrink:0">'+k.no+'</span><span style="font-size:14px;flex:1;min-width:0">'+k.name+'</span>'+(k.full===cur?'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-deep)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>':'')+'</div>').join(''); }
+    p.hidden=!p.hidden;
+    document.getElementById('ef-skr-trigger').setAttribute('aria-expanded', w==='skr' && !p.hidden);
+    if(!p.hidden && w==='skr'){ const q=document.getElementById('ef-skr-q'); q.value=''; bsSkrFilter(); setTimeout(()=>q.focus(),20); } }
+  function bsSkrFilter(){
+    const query = document.getElementById('ef-skr-q').value.toLowerCase();
+    const current = document.getElementById('ef-category').value;
+    const template = document.getElementById('ef-skr-option');
+    const options = bsSkrItems().filter(account => account.full.toLowerCase().includes(query)).map(account => {
+      const option = template.content.firstElementChild.cloneNode(true);
+      option.children[0].textContent = account.no;
+      option.children[1].textContent = account.name;
+      Object.assign(option.dataset, account);
+      option.classList.toggle('on', account.full === current);
+      return option;
+    });
+    document.getElementById('ef-skr-list').replaceChildren(...options);
+  }
   function bsPickSkr(el){ document.getElementById('ef-category').value=el.dataset.full;
     document.getElementById('ef-skr-no').textContent=el.dataset.no; document.getElementById('ef-skr-name').textContent=el.dataset.name;
     document.getElementById('ef-skr-panel').hidden=true;
+    const trigger = document.getElementById('ef-skr-trigger');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.focus();
     const no=parseInt(el.dataset.no,10);               // Bestands-/Privatkonto (1000–2999) -> ohne USt
     if(no>=1000 && no<=2999){ const pill=document.querySelector('#ef-tax .bs-pill[data-v="0"]'); if(pill) bsTax(pill); } }
   const VK_HINT = {
@@ -512,18 +540,19 @@
     document.getElementById('ef-tax-hint').textContent = VK_HINT[vk]||'';
     document.getElementById('ef-private').value=d.private||'0';
     document.getElementById('ef-skr-panel').hidden=true; document.getElementById('ef-inv-panel').hidden=true;
+    document.getElementById('ef-skr-trigger').setAttribute('aria-expanded', 'false');
     openModal('edit-modal');
   }
   function openEditFromDetail(el){ openEdit(el); }
   // ── Split ──
-  const SPLIT_ACCOUNTS = [{% for a in expense_accounts %}"{{ a }}"{{ ',' if not loop.last }}{% endfor %}];
-  function splitOptions(){ return SPLIT_ACCOUNTS.map(a=>'<option value="'+a+'">'+a+'</option>').join(''); }
+  const SPLIT_ACCOUNTS = {{ expense_accounts | tojson }};
   function addSplitRow(){
     const d=document.createElement('div'); d.className='row split-row'; d.style.gap='8px';
-    d.innerHTML='<select class="select" aria-label="Konto (SKR03)" name="split_category" style="flex:2">'+splitOptions()+'</select>'
+    d.innerHTML='<select class="select" aria-label="Konto (SKR03)" name="split_category" style="flex:2"></select>'
       +'<input class="input num" aria-label="Betrag" name="split_amount" placeholder="0,00" style="width:110px" oninput="splitSum()">'
       +'<select class="select" aria-label="Steuer" name="split_vat" style="width:96px"><option value="19">19%</option><option value="7">7%</option><option value="0">0%</option></select>'
       +'<button class="iconbtn" type="button" aria-label="Position entfernen" onclick="this.parentElement.remove();splitSum()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>';
+    d.querySelector('select').replaceChildren(...SPLIT_ACCOUNTS.map(account => new Option(account, account)));
     document.getElementById('split-rows').appendChild(d);
     if(window.klarEnhanceSelects) klarEnhanceSelects(d);
   }

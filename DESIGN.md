@@ -75,6 +75,12 @@ Offer direct VAT booking in the income form for eligible EUR receipts. Show the 
 rate and account on the booked payment. An assigned invoice takes over the payment's
 reporting. See the [banking walkthrough](docs/acceptance/journeys.md).
 
+**Kategorien** and the searchable **SKR03-Konto** picker in **Zahlungen** use the same
+expense account catalog and include accounts added to the active profile. The picker
+searches by account number and label. In a standard profile, use **4530 - Laufende
+Kfz-Betriebskosten** for running vehicle costs. Reopening an expense shows its saved
+account and tax settings. See the [expense account reference](docs/expense-account-presets.md).
+
 ## Hosted invoices and documents
 
 Show **E-Mail vorbereiten** on outgoing invoices with a PDF. Prefill the recipient when

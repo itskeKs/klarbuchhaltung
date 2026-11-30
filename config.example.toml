@@ -40,12 +40,5 @@ dauerfrist     = false          # Dauerfristverlängerung beantragt?
 sondervorauszahlung = 0.0
 
 [bookkeeping]
-# Kontenkatalog für Ausgaben (SKR03-orientiert, frei anpassbar). Format "Nr - Bezeichnung".
-expense_accounts = [
-  "4920 - Telefon",
-  "4930 - Bürobedarf",
-  "4945 - Fortbildungskosten",
-  "4909 - Bankgebühren / Nebenkosten Geldverkehr",
-  "4980 - Software / SaaS / sonstiger Betriebsbedarf",
-  "4980 - Sonstiges",
-]
+# An empty list inherits the shared SKR03 presets. Set a custom list of "Number - Label" strings to override them.
+expense_accounts = []

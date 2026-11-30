@@ -1,0 +1,53 @@
+# Expense account presets
+
+In **Zahlungen**, open an outgoing payment, choose **Betriebsausgabe**, select the SKR03 account and set the tax treatment from the supporting document. For a fuel receipt, choose **4530 - Laufende Kfz-Betriebskosten**. Save and reopen the booking to see the stored category. **Kategorien** lists the same presets and the active profile's additional accounts.
+
+## Reference inventory
+
+The table covers all 91 choices reported in [the SumUp inventory](https://github.com/itskeKs/klarbuchhaltung/issues/22). German names identify the reference choices. Numbers identify selectable presets, checked against [DATEV SKR03, January 2026, article 11174](https://www.datev.de/web/de/shop/produkt-details/kontenrahmen-datev-skr-03-11174). A condition limits a mapping to the transaction described. An open case needs more information or a different booking mechanism.
+
+| Group | Reference choice | Preset or open case |
+| --- | --- | --- |
+| Advertising | Werbekosten / Repräsentationskosten / Bewirtung | 4600 / 4640 / 4650 respectively. The account alone does not determine the deductible share of entertainment. |
+| Advertising | Reisekosten (Mitarbeiter) / Reisekosten (Inhaber) | 4660 for employee travel, 4670 for proprietor travel. |
+| Sales | Geschenke und Streuartikel | Open. Gifts and low-value promotional items have different deductibility and posting rules. |
+| Sales | Verkaufsprovisionen / Versand, Transport und Logistik / Verpackung | 4760 / 4730 (outbound freight) / 4710 respectively. |
+| Sales | Transportversicherung | Existing general insurance account 4360, with **ohne USt.** for an insurance premium without deductible VAT. A dedicated 4750 preset would need an appropriate tax default. |
+| Business services | Beratungsservice | 4950 for professional advice. |
+| Business services | Forschungsdienste / Kreative Dienste / Sonstige Geschäftsdienste | 3100 for subcontracted work used to deliver the business's own goods or services. Open for other uses. For example, design for an advertisement belongs under 4600. |
+| Office | Bürobedarf / Porto / Telefon und Kommunikation / Internet | 4930 / 4910 / 4920 / 4925 respectively. |
+| Office | Büroausstattung / Hardware (über EUR 1000) | Open for asset purchases. Existing 0480 is available for qualifying low-value assets. The payment alone cannot establish eligibility, the depreciation basis or the schedule. |
+| Office | Bücher und Zeitschriften / Aus- und Fortbildung / Kleingeräte | 4940 for professional literature, 4945 for training, 4985 for expensed tools and small devices. |
+| Office | Software / Sonstige allgem. Kosten | 4980 for a running software subscription, 4900 for other operating expenses. Acquired intangible assets are a separate case. |
+| Premises | Miete / Heizung und Klimatisierung | 4210 for business premises, 4230 for running heating costs. An installed air conditioning system needs an asset assessment. |
+| Premises | Gas / Strom / Wasser | All three utilities use 4240. |
+| Premises | Abfallgebühren / Reinigung / Instandhaltung | 4969 / 4250 / 4260 for waste disposal, cleaning and maintenance of business premises. |
+| Vehicles | Kfz-Betriebskosten / Mietwagen | 4530 for running costs, 4595 for short-term business vehicle hire. |
+| Vehicles | Kfz-Versicherung / Kfz-Steuern | For insurance the existing general 4360 account accepts **ohne USt.**. Dedicated 4520 and 4510 presets are open. The ordinary payment form initially selects 19% input VAT, which would overstate deductible VAT on a premium or vehicle tax assessment. |
+| Vehicles | PKW-Kauf / Kauf anderer Fahrzeuge | Open. A vehicle purchase requires an asset record and depreciation. |
+| Vehicles | Verwendung von Gegenst.19% USt. (Firmenwagen) / Fahrtkosten Wohnung-Arbeit (Firmenwagen) | Open. Private use and commuting adjustments require benefit valuation and separate tax treatment. |
+| Tangible assets | Grundbesitz / Gebäude / Technische Anlagen / Maschinen | Open. Land, buildings, equipment and machinery need asset accounting, including a distinction between depreciable assets and land. |
+| Tangible assets | Kautionen | Existing 1525 for a refundable deposit. Select **ohne USt.** when splitting a payment or booking a document. Those forms initially select 19%, which can overstate input VAT. [Deposit VAT follow-up](https://github.com/itskeKs/klarbuchhaltung/issues/23). |
+| Intangibles and investments | Kapitalanlagen / Patente und Rechte | Open. Investments and acquired rights need capital treatment. |
+| Materials | Waren / Rohstoffe / Fremdleistung | 3200 for goods purchased for resale, 3000 for purchased materials, 3100 for subcontracted work. Choose the applicable VAT treatment separately. |
+| Insurance and fees | Versicherung / Beiträge / Lizenzgebühren | 4360 business insurance, 4380 subscriptions and contributions, 4964 time-limited rights of use. |
+| Professional fees | Rechtskosten / Abschluss- und Prüfungskosten / Buchführungskosten | 4950 / 4957 / 4955 respectively. |
+| Finance | Kosten des Geldverkehrs | 4970 for bank charges. |
+| Finance | Zinsen und ähnliche Ausgaben | Open. The ledger treats 1000–2999 as neutral for EÜR, which would suppress expense recognition for a 21xx interest account. |
+| Finance | Finanzielle Berichtigungen / Uneinbringliche Forderungen / Skonto | Open. Adjustments, write-offs and discounts require the original transaction and its VAT treatment. |
+| Finance | Einlage Inhaber / Entnahme Inhaber | Open as expense presets. Capital movements need their direction and private classification. |
+| Finance | Spenden | Open. Recipient, legal form and deductibility determine treatment. |
+| Payroll | Gehälter Arbeitnehmer / Aushilfslöhne / Löhne Arbeitnehmer | Open. A net salary transfer does not establish gross payroll expense. |
+| Payroll | Lohn und Kirchensteuer Gehälter / Lohn und Kirchensteuer Aushilfslöhne / Lohn und Kirchensteuer Löhne / Pauschale Steuer sonstiges | Open. Remittances need the payroll liability or employer tax to which they relate. |
+| Payroll | Sozialver. Arbeitnehmers Gehälter / Sozialvers. Arbeitnehmers Löhne / Sozialvers. Arbeitnehmers Aushilfslöhne / Sozialvers. Arbeitgebers | Open. Employee withholding and employer contributions need a payroll breakdown. |
+| Payroll | Erstattungen Sozialvers. / Krankheitskosten und Krankengeld / Arbeitslosenkosten | Open. Reimbursements, benefits and contributions require the underlying payroll event and payment direction. |
+| Payroll | KM-Gelderstattung / Berufsgenossenschaft | Open. A dedicated 4668 mileage or 4138 occupational insurance preset needs a tax treatment suitable for reimbursements and contributions without deductible VAT. |
+| Payroll | Verrechnete Sachbezüge Arbeitnehmer / Fahrtkosten Wohn./Arbeitsstätte | Open. Noncash benefits and commuting allowances require payroll valuation. |
+| Payroll | Freiw. soziale Aufw. LSt-pfl. / Freiw. soziale Aufw. LSt-frei | Open. The payroll record determines taxability and whether the benefit has already been expensed. |
+| Taxes | Einkommensteuer / Unternehmenssteuer / Unternehmenssteuer (kommunal) | Open. Legal form, type of tax and deductibility determine whether the payment belongs to the proprietor or the business. |
+| Taxes | USt.-Zahlung / Einfuhrumsatzsteuer | Open as presets. Settlement of a VAT return must reconcile the liability. Import VAT already has a dedicated tax treatment which populates the import VAT field. |
+| Taxes | Arbeitgeberbeiträge Sozialversicherung | Open. As with the payroll choice, the transfer must be reconciled with the employer portion of the payroll record. |
+
+## Reading earlier bookings
+
+Earlier bookings keep their saved account text. Older presets used 4250 for office rent and 4909 for bank charges. For new standard bookings, the applicable choices are 4210 for premises rent, 4250 for cleaning and 4970 for bank charges. Deliberately configured account lists remain profile-specific.

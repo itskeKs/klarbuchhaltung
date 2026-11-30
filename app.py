@@ -105,12 +105,9 @@ def inject_globals():
         open_tx = 0
     s = core.load_settings()
     try:
-        accounts = list(core.expense_accounts(core.load_config()))
+        accounts = core.expense_accounts(core.load_config())
     except Exception:
-        accounts = list(core.DEFAULT_EXPENSE_ACCOUNTS)
-    for a in s.get("custom_accounts", []):
-        if a not in accounts:
-            accounts.append(a)
+        accounts = core.expense_accounts({})
     try:
         biz = core.load_config().get("business", {})
     except Exception:
@@ -1668,11 +1665,8 @@ def categories():
             core.add_custom_account(acc)
             flash("Konto hinzugefügt.", "ok")
         return redirect(url_for("categories"))
-    # gleiche Basis wie die Dropdowns (config.toml oder Default), damit beides identisch ist
-    base = (core.load_config().get("bookkeeping", {}) or {}).get("expense_accounts") \
-        or core.DEFAULT_EXPENSE_ACCOUNTS
     return render_template("categories.html", active="categories",
-                           accounts=list(base),
+                           accounts=core.base_expense_accounts(core.load_config()),
                            custom=core.load_settings().get("custom_accounts", []))
 
 
