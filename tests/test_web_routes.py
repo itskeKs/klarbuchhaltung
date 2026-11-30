@@ -49,14 +49,59 @@ def test_payments_render_after_assigning_recurring_payment(client, conn):
     assert "-40,00 €" in outflow
 
 
-@pytest.mark.parametrize(("rate", "expected"), [(None, 19), (0, 0)])
-def test_payments_preserve_optional_booking_rule_values(client, conn, rate, expected):
+@pytest.mark.parametrize(("action", "rate", "expected"), [
+    ("gebuehr", None, 19), ("gebuehr", 0, 0), ("expense", None, ""), ("expense", 0, 0),
+])
+def test_payments_preserve_optional_booking_rule_values(client, conn, action, rate, expected):
     core.import_bank_csv(conn, f"Date,Description,Amount\n{date.today()},Office supplies,-17")
-    core.save_rule(conn, "Office supplies", "gebuehr", vat_rate=rate)
+    core.save_rule(conn, "Office supplies", action, vat_rate=rate)
     response = client.get("/zahlungen")
     assert response.status_code == 200
-    assert (f'data-action="gebuehr" data-cat="" data-vat="{expected}" '
+    assert (f'data-action="{action}" data-cat="" data-vat="{expected}" '
             'data-vatkind="domestic" data-private="0"') in response.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("rate", [None, "", "invalid"])
+def test_payment_expense_requires_vat_before_reset(client, conn, rate):
+    tid = core.create_manual_transaction(conn, date.today().isoformat(), "Supplies", -119)
+    core.create_expense_from_tx(conn, tid, "4930 - Bürobedarf", 19)
+    prior = dict(core.list_expenses(conn)[0])
+    form = {"action": "expense", "category": "4530 - Laufende Kfz-Betriebskosten"}
+    if rate is not None:
+        form["vat_rate"] = rate
+
+    response = client.post(f"/zahlungen/tx/{tid}/set", data=form, follow_redirects=True)
+
+    assert [dict(expense) for expense in core.list_expenses(conn)] == [prior]
+    assert core.get_transaction(conn, tid)["expense_id"] == prior["id"]
+    assert "Bitte Steuer wählen." in response.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("rates", [["0", ""], ["0"], ["0", "invalid"]])
+def test_payment_split_requires_vat_for_each_used_row(client, conn, rates):
+    tid = core.create_manual_transaction(conn, date.today().isoformat(), "Supplies", -179)
+    response = client.post(f"/zahlungen/tx/{tid}/split", data={
+        "split_category": ["4530 - Laufende Kfz-Betriebskosten", "4930 - Bürobedarf"],
+        "split_amount": ["60", "119"], "split_vat": rates,
+    }, follow_redirects=True)
+
+    assert not core.list_expenses(conn)
+    assert core.get_transaction(conn, tid)["category"] == "offen"
+    assert "Bitte Steuer wählen." in response.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("path", ["/expenses", "/zahlungen/bulk", "/zahlungen/tx/{tid}/expense"])
+def test_other_new_expense_posts_require_vat(client, conn, path):
+    day = date.today().isoformat()
+    tid = core.create_manual_transaction(conn, day, "Supplies", -119)
+    response = client.post(path.format(tid=tid), data={
+        "action": "expense", "ids": str(tid), "category": "4930 - Bürobedarf",
+        "vendor": "Supplies", "date": day, "gross": "119",
+    }, follow_redirects=True)
+
+    assert not core.list_expenses(conn)
+    assert core.get_transaction(conn, tid)["category"] == "offen"
+    assert "Bitte Steuer wählen." in response.get_data(as_text=True)
 
 
 def post_expense(client, *, receipt=None, date_="2026-03-05", vendor="Telekom"):

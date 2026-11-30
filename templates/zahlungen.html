@@ -215,7 +215,7 @@
       <input type="hidden" name="back" value="all">
       <input type="hidden" name="action" id="ef-action">
       <input type="hidden" name="category" id="ef-category">
-      <input type="hidden" name="vat_rate" id="ef-vat" value="19">
+      <input type="hidden" name="vat_rate" id="ef-vat">
       <input type="hidden" name="vat_kind" id="ef-vatkind" value="domestic">
       <input type="hidden" name="invoice_id" id="ef-invoiceid">
       <div style="padding:4px 24px;display:flex;flex-direction:column;gap:18px">
@@ -359,7 +359,7 @@
   <div class="modal">
     <div class="modal__head"><h2>Split buchen</h2><button class="iconbtn" onclick="closeModal('split-modal')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
     <div class="modal__body">
-      <form id="split-form" method="post" class="stack">
+      <form id="split-form" method="post" class="stack" onsubmit="return splitSubmit(this)">
         <p class="muted" style="font-size:13.5px;margin:0">Betrag auf mehrere Betriebsausgaben aufteilen. Gesamt: <span class="num" id="split-total"></span></p>
         <div id="split-rows" class="stack" style="gap:10px"></div>
         <div><button type="button" class="btn btn--ghost btn--sm" onclick="addSplitRow()">+ Position</button></div>
@@ -390,6 +390,7 @@
 {% block scripts %}
 <style>
   #ef-expense-fields[hidden], #ef-direct-income[hidden], #ef-reopen[hidden] { display:none !important; }
+  #split-rows .kls:has([name=split_vat]) .kls-label { white-space:normal; overflow-wrap:anywhere; }
   .tx-item .txn{ cursor:pointer; }
   .tx-item.open .chev{ transform:rotate(180deg); color:var(--ink); }
   .skrbox{ width:100%; text-align:left; border:1px solid var(--field-border); border-radius:9px; padding:6px 10px; background:var(--surface); cursor:pointer; }
@@ -472,15 +473,16 @@
     document.getElementById('ef-skr-panel').hidden=true;
     const trigger = document.getElementById('ef-skr-trigger');
     trigger.setAttribute('aria-expanded', 'false');
-    trigger.focus();
-    const no=parseInt(el.dataset.no,10);               // Bestands-/Privatkonto (1000–2999) -> ohne USt
-    if(no>=1000 && no<=2999){ const pill=document.querySelector('#ef-tax .bs-pill[data-v="0"]'); if(pill) bsTax(pill); } }
+    trigger.focus(); }
   const VK_HINT = {
     domestic:'', rc_eu:'Kz 46/47 – Steuer selbst berechnet, zugleich Vorsteuer (Kz 67).',
     rc_other:'Kz 84/85 – Drittland oder Bauleistung; zugleich Vorsteuer (Kz 67).',
     ig_erwerb:'Kz 89/93 – Erwerb von Waren aus der EU; Vorsteuer in Kz 61.',
     import:'Kz 62 – am Zoll entrichtete Einfuhrumsatzsteuer.'};
-  function bsTax(btn){ document.querySelectorAll('#ef-tax .bs-pill').forEach(b=>b.classList.toggle('on', b===btn));
+  function bsMarkTax(selected){ document.querySelectorAll('#ef-tax .bs-pill').forEach(b=>{
+    b.classList.toggle('on', b===selected); b.setAttribute('aria-pressed', b===selected);
+  }); }
+  function bsTax(btn){ bsMarkTax(btn);
     document.getElementById('ef-vat').value = btn.dataset.v==='19i'?'19':btn.dataset.v;
     const k = btn.dataset.k||'domestic';
     document.getElementById('ef-vatkind').value = k;
@@ -495,7 +497,11 @@
   }
   {% endif %}
   function bsSubmit(){ let action;
-    if(bsSeg==='expense'){ action='expense'; if(!document.getElementById('ef-category').value){ klarAlert('Bitte ein SKR-Konto wählen.'); return false; } }
+    if(bsSeg==='expense'){
+      action='expense';
+      if(!document.getElementById('ef-category').value){ klarAlert('Bitte ein SKR-Konto wählen.'); return false; }
+      if(!document.getElementById('ef-vat').value){ klarAlert('Bitte Steuer wählen.'); return false; }
+    }
     else if(bsSeg==='income'){
       action = document.getElementById('ef-invoiceid').value ? 'invoice' : 'einnahme_sonstige';
       {% if direct_income %}
@@ -529,15 +535,16 @@
     document.getElementById('ef-category').value=full;
     document.getElementById('ef-skr-no').textContent=i>=0?full.slice(0,i):full;
     document.getElementById('ef-skr-name').textContent=i>=0?full.slice(i+3):'';
-    const vat=d.vat||'19', vk=d.vatkind||'domestic';
+    const vat=d.action==='expense' ? (d.vat || '') : '';
+    const vk=vat ? (d.vatkind || 'domestic') : 'domestic';
     document.getElementById('ef-vat').value=vat;
     document.getElementById('ef-vatkind').value=vk;
     // Bei den selbst zu versteuernden Arten entscheidet die USt-Art, sonst der Satz.
     const pill = vk!=='domestic'
       ? document.querySelector('#ef-tax .bs-pill[data-k="'+vk+'"]')
       : [...document.querySelectorAll('#ef-tax .bs-pill')].find(b=>b.dataset.k==='domestic' && b.dataset.v===vat && b.dataset.v!=='19i');
-    document.querySelectorAll('#ef-tax .bs-pill').forEach(b=>b.classList.toggle('on', b===pill));
-    document.getElementById('ef-tax-hint').textContent = VK_HINT[vk]||'';
+    bsMarkTax(pill);
+    document.getElementById('ef-tax-hint').textContent = vat ? (VK_HINT[vk] || '') : 'Bitte Steuer wählen.';
     document.getElementById('ef-private').value=d.private||'0';
     document.getElementById('ef-skr-panel').hidden=true; document.getElementById('ef-inv-panel').hidden=true;
     document.getElementById('ef-skr-trigger').setAttribute('aria-expanded', 'false');
@@ -550,7 +557,7 @@
     const d=document.createElement('div'); d.className='row split-row'; d.style.gap='8px';
     d.innerHTML='<select class="select" aria-label="Konto (SKR03)" name="split_category" style="flex:2"></select>'
       +'<input class="input num" aria-label="Betrag" name="split_amount" placeholder="0,00" style="width:110px" oninput="splitSum()">'
-      +'<select class="select" aria-label="Steuer" name="split_vat" style="width:96px"><option value="19">19%</option><option value="7">7%</option><option value="0">0%</option></select>'
+      +'<select class="select" aria-label="Steuer" name="split_vat" style="width:120px"><option value="">Steuer wählen</option><option value="19">19%</option><option value="7">7%</option><option value="0">0%</option></select>'
       +'<button class="iconbtn" type="button" aria-label="Position entfernen" onclick="this.parentElement.remove();splitSum()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>';
     d.querySelector('select').replaceChildren(...SPLIT_ACCOUNTS.map(account => new Option(account, account)));
     document.getElementById('split-rows').appendChild(d);
@@ -558,6 +565,12 @@
   }
   function splitSum(){ let s=0; document.querySelectorAll('#split-rows input[name=split_amount]').forEach(i=>{ s+=parseFloat((i.value||'0').replace(',','.'))||0; });
     document.getElementById('split-sum').textContent = s.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' €'; }
+  function splitSubmit(form){
+    const missingVat = [...form.querySelectorAll('.split-row')].some(row =>
+      row.querySelector('[name=split_amount]').value.trim() && !row.querySelector('[name=split_vat]').value);
+    if(missingVat) klarAlert('Bitte Steuer wählen.');
+    return !missingVat;
+  }
   function openSplit(el){
     document.getElementById('split-form').action='/zahlungen/tx/'+el.dataset.tid+'/split';
     document.getElementById('split-total').textContent=el.dataset.amount+' €';

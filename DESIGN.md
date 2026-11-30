@@ -79,7 +79,9 @@ reporting. See the [banking walkthrough](docs/acceptance/journeys.md).
 expense account catalog and include accounts added to the active profile. The picker
 searches by account number and label. In a standard profile, use **4530 - Laufende
 Kfz-Betriebskosten** for running vehicle costs. Reopening an expense shows its saved
-account and tax settings. Use the account label to show any narrower booking case, such
+account and tax settings. For a new expense without a saved rule, leave the tax choice
+unset. Require a tax choice for each split position with an amount. Zero is an explicit
+choice. Use the account label to show any narrower booking case, such
 as **Steuersatz laut Rechnung** for utility expenses. See the
 [expense account reference](docs/expense-account-presets.md).
 
@@ -90,7 +92,8 @@ available, open the draft in the user's email application and offer a PDF downlo
 When users book an uploaded document independently, ask for its gross amount and date.
 When linked to an open outgoing payment, use that payment's amount and date.
 If a learned vendor account is outside the active catalog, preselect its saved label in
-the account picker for the current receipt.
+the account picker for the current receipt. Prefill the learned vendor rate, including
+zero. A new receipt without a saved rate starts with **Steuer wählen**.
 
 On narrow cards, wrap invoice identifiers and parties while keeping amounts, status and row
 actions together. Recurring schedules keep the customer, interval, next run and amount in one

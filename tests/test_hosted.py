@@ -191,14 +191,21 @@ def test_hosted_manual_payment_submits_csrf_and_saves_cash(sandbox, monkeypatch,
     assert [tuple(row) for row in rows] == [("Manual receipt", 17, "Kasse")]
 
 
-def test_hosted_fuel_expense_uses_shared_account_on_save_and_reopen(sandbox, monkeypatch, conn):
+@pytest.mark.parametrize("gross, number, account, rate, net, vat", [
+    (60, "4530", "4530 - Laufende Kfz-Betriebskosten", 0, 60, 0),
+    (120, "4595", "4595 - Fremdfahrzeugkosten (Mietwagen)", 0, 120, 0),
+    (119, "4530", "4530 - Laufende Kfz-Betriebskosten", 19, 100, 19),
+], ids=["austrian-fuel", "austrian-car-rental", "domestic-fuel"])
+def test_hosted_vehicle_expense_uses_selected_vat_on_save_and_reopen(
+    sandbox, monkeypatch, conn, gross, number, account, rate, net, vat,
+):
     import core
 
     config = core.CONFIG_PATH.read_text(encoding="utf-8").split("[bookkeeping]", 1)[0]
     core.CONFIG_PATH.write_text(config, encoding="utf-8")
     today = date.today()
     payment_date = today.isoformat()
-    payment_id = core.create_manual_transaction(conn, payment_date, "Fuel payment", -119)
+    payment_id = core.create_manual_transaction(conn, payment_date, "Vehicle payment", -gross)
     custom_account = '4998 - Betrieb & Büro "Nord" \\ Süd'
     core.add_custom_account(custom_account)
 
@@ -216,37 +223,44 @@ def test_hosted_fuel_expense_uses_shared_account_on_save_and_reopen(sandbox, mon
           const custom = [...doc.querySelectorAll('#ef-skr-list .bs-opt')]
             .find(o => o.dataset.full.startsWith('4998 - '))?.dataset.full;
           const search = doc.querySelector('#ef-skr-q');
-          search.value = '4530';
+          search.value = %s;
           search.dispatchEvent(new Event('input'));
           const option = doc.querySelector('#ef-skr-list .bs-opt');
-          if (!option) { report('missing fuel preset'); return; }
+          if (!option) { report('missing vehicle preset'); return; }
           const selected = option.dataset.full;
           option.click();
+          const initialRate = doc.querySelector('#ef-vat').value;
+          let error;
+          frame.contentWindow.klarAlert = msg => { error = msg; };
+          const form = doc.querySelector('#edit-form');
+          const blocked = !form.dispatchEvent(new Event('submit', {cancelable:true}));
+          doc.querySelector('#ef-tax [data-k="domestic"][data-v="%d"]').click();
           frame.onload = () => {
             const reopened = frame.contentDocument;
             reopened.querySelector('.skrbox[data-kind="expense"]').click();
             report(selected, reopened.querySelector('#ef-category').value,
-                   reopened.querySelector('#ef-vat').value, custom,
+                   reopened.querySelector('#ef-vat').value, initialRate, blocked, error, custom,
                    splitOption.value, splitOption.textContent);
           };
           doc.querySelector('#edit-form button[type=submit]').click();
         };
-    </script>"""
-    fuel_account = "4530 - Laufende Kfz-Betriebskosten"
-    selected, reopened, rate, *custom_labels = hosted_layout_probe(sandbox, monkeypatch, probe)
-    assert (selected, reopened, rate) == (fuel_account, fuel_account, "19")
+    </script>""" % (json.dumps(number), rate)
+    selected, reopened, reopened_rate, initial, blocked, error, *custom_labels = hosted_layout_probe(
+        sandbox, monkeypatch, probe)
+    assert (selected, reopened, reopened_rate) == (account, account, str(rate))
+    assert (initial, blocked, error) == ("", True, "Bitte Steuer wählen.")
     assert [unescape(label) for label in custom_labels] == [custom_account] * 3
 
     payment = core.get_transaction(conn, payment_id)
     expense, = core.list_expenses(conn)
     assert (payment["category"], payment["expense_id"]) == ("ausgabe", expense["id"])
-    assert (expense["category"], expense["net"], expense["vat"]) == (fuel_account, 100, 19)
+    assert (expense["category"], expense["net"], expense["vat"]) == (account, net, vat)
     cfg = core.load_config()
     euer = core.euer(conn, cfg, payment_date, payment_date)
-    assert euer["by_cat"] == [(fuel_account, 100)]
-    assert euer["betriebsausgaben"] == 119
+    assert euer["by_cat"] == [(account, net)]
+    assert euer["betriebsausgaben"] == gross
     quarter = (today.month - 1) // 3 + 1
-    assert core.vat_data(conn, cfg, today.year, quarter)["vorsteuer"] == 19
+    assert core.vat_data(conn, cfg, today.year, quarter)["vorsteuer"] == vat
 
 
 @pytest.fixture
@@ -288,7 +302,7 @@ def test_hosted_rent_preserves_selected_account_and_vat(sandbox, monkeypatch, co
           const option = options.find(o => o.dataset.full === %s);
           if (!option) { report('missing expected account', options.map(o => o.dataset.full)); return; }
           option.click();
-          if (%d === 0) doc.querySelector('#ef-tax [data-v="0"]').click();
+          doc.querySelector('#ef-tax [data-k="domestic"][data-v="%d"]').click();
           frame.onload = () => {
             const reopened = frame.contentDocument;
             reopened.querySelector('.skrbox[data-kind="expense"]').click();
@@ -341,26 +355,30 @@ def test_hosted_receipt_keeps_learned_category_from_shipped_catalog(sandbox, mon
             .find(o => o.querySelector('span').textContent === legacy);
 
           row.querySelector('button').click();
-          const prefilled = [select.value, label()];
+          const rate = doc.querySelector('#dm-single select[name=vat_rate]');
+          const prefilled = [select.value, label(), rate.value];
           trigger.click();
           const listed = Boolean(option());
           if (option()) { option().click(); trigger.click(); }
           doc.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight'}));
-          const other = [doc.querySelector('#dm-name').textContent, select.value, label()];
+          const other = [doc.querySelector('#dm-name').textContent, select.value, label(), rate.value];
+          if (rate.value === '') doc.querySelector('#dm-book').click();
+          const missingVat = doc.querySelector('#dm-error').textContent;
           if (!trigger.classList.contains('open')) trigger.click();
           const leaked = Boolean(option()) || [...select.options].some(o => o.value === legacy);
           doc.querySelector('#dm-prev').click();
           const observer = new MutationObserver(() => {
             if (row.dataset.status !== 'matched') return;
             observer.disconnect();
-            document.querySelector('pre').textContent = JSON.stringify([prefilled, listed, other, leaked]);
+            document.querySelector('pre').textContent = JSON.stringify([prefilled, listed, other, leaked, missingVat]);
           });
           observer.observe(row, {attributes:true, attributeFilter:['data-status']});
           doc.querySelector('#dm-book').click();
         };
     </script>"""
     assert hosted_layout_probe(sandbox, monkeypatch, probe) == [
-        [legacy, legacy], True, ["other.txt", "4920 - Telefon", "4920 - Telefon"], False]
+        [legacy, legacy, "0"], True, ["other.txt", "4920 - Telefon", "4920 - Telefon", ""], False,
+        "Bitte Steuer wählen."]
 
     assert core.get_document(conn, other_id)["status"] == "to_review"
     receipt = core.get_document(conn, training_id)
@@ -709,8 +727,11 @@ def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch):
         assert file_b.status_code == 404
         path = "/documents/1/confirm?json=1"
         assert post(a, path, token=token_a).status_code == 400
-        assert post(a, path, {"document_amount": "12,00", "document_date": date.today().isoformat()},
-                    token=token_a).get_json()["ok"]
+        form = {"document_amount": "12,00", "document_date": date.today().isoformat()}
+        missing_vat = post(a, path, form, token=token_a)
+        assert missing_vat.status_code == 400
+        assert missing_vat.get_json()["error"] == "Bitte Steuer wählen."
+        assert post(a, path, form | {"vat_rate": "0"}, token=token_a).get_json()["ok"]
 
         # The invoice payment form also uses a control named "method".
         payment_form = {"paid_date": date.today().isoformat(), "amount": "119",
@@ -827,7 +848,7 @@ def test_hosted_document_booking_is_atomic_across_retries(sandbox, monkeypatch):
     with closing(core.db()) as ledger:
         doc_id = core.add_document(ledger, b"Synthetic receipt", "receipt.txt", status="to_review")
     endpoint = f"/documents/{doc_id}/confirm?json=1"
-    form = {"document_amount": "119.00", "document_date": "2026-03-10"}
+    form = {"document_amount": "119.00", "document_date": "2026-03-10", "vat_rate": "19"}
     original = core.create_expense
     inserted, resume = Event(), Event()
 
@@ -862,7 +883,8 @@ def test_hosted_document_booking_is_atomic_across_retries(sandbox, monkeypatch):
 
 
 @pytest.mark.parametrize("linked", [False, True])
-def test_hosted_document_booking_rolls_back_invalid_split(sandbox, monkeypatch, linked):
+@pytest.mark.parametrize("vat_field", [{}, {"vat_rate": ""}, {"vat_rate": "invalid"}])
+def test_hosted_document_booking_rolls_back_invalid_split(sandbox, monkeypatch, linked, vat_field):
     import core
     from app import app
 
@@ -875,7 +897,7 @@ def test_hosted_document_booking_rolls_back_invalid_split(sandbox, monkeypatch, 
             tx_id = core.create_manual_transaction(ledger, "2026-03-10", "Open debit", -119)
             prior_receipt = core.attach_receipt_to_tx(ledger, tx_id, b"Earlier receipt", "receipt.txt")
             form = {"tx_id": str(tx_id)}
-        lines = [{"amount": "19.00", "vat_rate": 0}, {"amount": "100.00", "vat_rate": "invalid"}]
+        lines = [{"amount": "19.00", "vat_rate": 0}, {"amount": "100.00", **vat_field}]
         client = app.test_client()
         response = client.post(path, data=form | {"lines": json.dumps(lines)})
         assert not core.list_expenses(ledger)
@@ -884,7 +906,8 @@ def test_hosted_document_booking_rolls_back_invalid_split(sandbox, monkeypatch, 
             assert prior_receipt.read_bytes() == b"Earlier receipt"
             assert core.get_transaction(ledger, tx_id)["category"] == "offen"
         assert response.status_code == 400
-        assert client.post(path, data=form).get_json()["ok"]
+        assert response.get_json()["error"] == "Bitte Steuer wählen."
+        assert client.post(path, data=form | {"vat_rate": "0"}).get_json()["ok"]
         assert len(core.list_expenses(ledger)) == 1
 
 
@@ -905,7 +928,7 @@ def test_hosted_document_booking_preserves_existing_attachment_on_database_failu
         """)
         client = app.test_client()
         path = f"/documents/{doc_id}/confirm?json=1"
-        form = {"tx_id": str(tx_id)}
+        form = {"tx_id": str(tx_id), "vat_rate": "19"}
         assert client.post(path, data=form).status_code == 500
         assert prior_receipt.read_bytes() == b"Earlier receipt"
         assert core.get_transaction(ledger, tx_id)["receipt_path"] == core.rel_pfad(prior_receipt)

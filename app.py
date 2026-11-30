@@ -483,20 +483,39 @@ def customers():
 
 
 # ── Ausgaben ─────────────────────────────────────────────────────────────
+class _ExpenseVatRequired(ValueError):
+    def __init__(self):
+        super().__init__("Bitte Steuer wählen.")
+
+
+def _expense_vat_rate(value):
+    try:
+        rate = int(str(value))
+    except ValueError:
+        raise _ExpenseVatRequired() from None
+    if not 0 <= rate < 2**63:  # SQLite integer range
+        raise _ExpenseVatRequired()
+    return rate
+
+
 @app.route("/expenses", methods=["GET", "POST"])
 def expenses():
     conn = core.db()
-    cfg = core.load_config()
     if request.method == "GET":
         return redirect(url_for("zahlungen"))
     if request.method == "POST":
         f = request.form
         if f.get("vendor", "").strip():
+            try:
+                rate = _expense_vat_rate(f.get("vat_rate"))
+            except _ExpenseVatRequired as exc:
+                flash(str(exc), "error")
+                return redirect(url_for("expenses"))
             r = core.create_expense(
                 conn, date_=f["date"], vendor=f["vendor"].strip(),
                 description=f.get("description", "").strip(),
                 category=f.get("category", "Sonstiges").strip() or "Sonstiges",
-                gross=f.get("gross", "0"), vat_rate=int(f.get("vat_rate", 19) or 19),
+                gross=f.get("gross", "0"), vat_rate=rate,
                 paid_date=f.get("paid_date") or f["date"],
                 private_share=f.get("private_share", 0) or 0,
                 vat_kind=f.get("vat_kind"))
@@ -510,7 +529,6 @@ def expenses():
             flash("Ausgabe erfasst.", "ok")
         return redirect(url_for("expenses"))
     return render_template("expenses.html", expenses=core.list_expenses(conn)[::-1],
-                           default_rate=cfg["invoice"].get("default_vat_rate", 19),
                            vat_kinds=[(k, v) for k, v in core.EXPENSE_VAT_KINDS.items()
                                       if k != "rc_unknown"])
 
@@ -747,7 +765,7 @@ def zahlungen():
         if kind == "bank":
             t = r["tx"]
             cat = r["category"]
-            st = {"action": "", "category": "", "vat_rate": 19, "private_share": 0,
+            st = {"action": "", "category": "", "vat_rate": "", "private_share": 0,
                   "vat_kind": "domestic"}
             skr_no = skr_name = ""
             if cat in ("privatentnahme", "gebuehr", "einnahme_sonstige", "ignorieren"):
@@ -766,8 +784,10 @@ def zahlungen():
                 if s:
                     action = s["action"]
                     income = core.TAXABLE_BANK_INCOME.get(action)
-                    vat_rate = income[0] if income else (s["vat_rate"] if s["vat_rate"] is not None else 19)
-                    st = {"action": action, "category": s["category"] or "", "vat_rate": int(vat_rate),
+                    vat_rate = income[0] if income else s["vat_rate"]
+                    if vat_rate is None:
+                        vat_rate = "" if action == "expense" else 19
+                    st = {"action": action, "category": s["category"] or "", "vat_rate": vat_rate,
                           "private_share": int(round(s["private_share"] or 0)),
                           "vat_kind": core.expense_vat_kind(s)}
             tax_label = _tax_label(cat, st["vat_rate"])
@@ -907,9 +927,14 @@ def zahlungen_bulk():
     if not ids:
         flash("Keine Buchung ausgewählt.", "error")
     elif action == "expense":
-        n = core.bulk_create_expense(conn, ids, f.get("category", "Sonstiges"),
-                                     f.get("vat_rate", 0), f.get("private_share", 0))
-        flash(f"{n} Buchung(en) als Betriebsausgabe erfasst.", "ok")
+        try:
+            rate = _expense_vat_rate(f.get("vat_rate"))
+            n = core.bulk_create_expense(conn, ids, f.get("category", "Sonstiges"),
+                                         rate, f.get("private_share", 0))
+        except _ExpenseVatRequired as exc:
+            flash(str(exc), "error")
+        else:
+            flash(f"{n} Buchung(en) als Betriebsausgabe erfasst.", "ok")
     else:
         try:
             n = core.bulk_set_category(conn, ids, action)
@@ -947,9 +972,14 @@ def zahlungen_link(tid):
 @app.route("/zahlungen/tx/<int:tid>/expense", methods=["POST"])
 def zahlungen_expense(tid):
     f = request.form
-    core.create_expense_from_tx(core.db(), tid, f.get("category", "Sonstiges"),
-                                f.get("vat_rate", 0), f.get("description") or None)
-    flash("Als Betriebsausgabe erfasst.", "ok")
+    try:
+        rate = _expense_vat_rate(f.get("vat_rate"))
+        core.create_expense_from_tx(core.db(), tid, f.get("category", "Sonstiges"),
+                                    rate, f.get("description") or None)
+    except _ExpenseVatRequired as exc:
+        flash(str(exc), "error")
+    else:
+        flash("Als Betriebsausgabe erfasst.", "ok")
     return redirect(url_for("zahlungen", filter=f.get("back", "all")))
 
 
@@ -969,9 +999,10 @@ def zahlungen_set(tid):
     conn = core.db()
     try:
         if action == "expense":
+            rate = _expense_vat_rate(f.get("vat_rate"))
             core.reset_tx(conn, tid)   # bestehende Zuordnung lösen -> Um-/Neubuchen
             core.create_expense_from_tx(conn, tid, f.get("category", "Sonstiges"),
-                                        f.get("vat_rate", 0), private_share=f.get("private_share", 0),
+                                        rate, private_share=f.get("private_share", 0),
                                         vat_kind=f.get("vat_kind"))
             flash("Als Betriebsausgabe erfasst.", "ok")
         elif action == "invoice":
@@ -1000,9 +1031,13 @@ def zahlungen_set(tid):
 @app.route("/zahlungen/tx/<int:tid>/split", methods=["POST"])
 def zahlungen_split(tid):
     f = request.form
-    lines = [{"category": c, "amount": a, "vat_rate": v}
-             for c, a, v in zip(f.getlist("split_category"), f.getlist("split_amount"),
-                                 f.getlist("split_vat")) if a.strip()]
+    try:
+        lines = [{"category": c, "amount": a, "vat_rate": _expense_vat_rate(v)}
+                 for c, a, v in zip(f.getlist("split_category"), f.getlist("split_amount"),
+                                     f.getlist("split_vat"), strict=True) if a.strip()]
+    except ValueError:
+        flash(str(_ExpenseVatRequired()), "error")
+        return redirect(url_for("zahlungen"))
     if lines:
         core.create_split_from_tx(core.db(), tid, lines)
         flash(f"Zahlung in {len(lines)} Positionen gesplittet.", "ok")
@@ -1240,17 +1275,23 @@ def document_confirm(did):
                     conn.execute("UPDATE documents SET vendor = ?, amount = ?, doc_date = ? WHERE id = ?",
                                  (f.get("vendor", "").strip()[:120] or doc["vendor"], float(amount), doc_date, did))
                     doc = core.get_document(conn, did)
-            booking = {"category": f.get("category", "Sonstiges"), "vat_rate": f.get("vat_rate", 19),
-                       "private_share": f.get("private_share", 0), "commit": False}
             if lines:
+                for line in lines:
+                    line["vat_rate"] = _expense_vat_rate(line.get("vat_rate"))
                 core.split_document(conn, did, lines, int(tx_id) if tx_id else None, commit=False)
                 msg = "Beleg auf mehrere Buchungssätze aufgeteilt und verbucht."
-            elif tx_id:
-                core.match_document_to_tx(conn, did, int(tx_id), **booking)
-                msg = "Beleg an Zahlung zugeordnet und verbucht."
             else:
-                core.confirm_document(conn, did, **booking)
-                msg = "Beleg als eigenständige Ausgabe verbucht (keine passende Zahlung)."
+                booking = {"category": f.get("category", "Sonstiges"),
+                           "vat_rate": _expense_vat_rate(f.get("vat_rate")),
+                           "private_share": f.get("private_share", 0), "commit": False}
+                if tx_id:
+                    core.match_document_to_tx(conn, did, int(tx_id), **booking)
+                    msg = "Beleg an Zahlung zugeordnet und verbucht."
+                else:
+                    core.confirm_document(conn, did, **booking)
+                    msg = "Beleg als eigenständige Ausgabe verbucht (keine passende Zahlung)."
+    except _ExpenseVatRequired as exc:
+        return _document_confirmation_error(str(exc), 400)
     except (InvalidOperation, KeyError, ValueError, TypeError):
         if not hosted:
             raise
@@ -1258,8 +1299,7 @@ def document_confirm(did):
             "Wähle eine offene Ausgabe oder prüfe Betrag, Belegdatum und Buchungssätze.", 400)
     # Anbieter-Regel merken (nur bei Einzelbuchung, nicht bei Splits)
     if doc and doc["vendor"] and not lines:
-        _learn_vendor_rule(doc["vendor"], f.get("category", "Sonstiges"),
-                           f.get("vat_rate", 19), f.get("private_share", 0))
+        _learn_vendor_rule(doc["vendor"], booking["category"], booking["vat_rate"], booking["private_share"])
     if _wants_json():
         return jsonify(ok=True, id=did, status="matched",
                        vendor=(doc and doc["vendor"]) or "verbucht",
