@@ -6,7 +6,7 @@
   .kl-shell { flex-direction: column; }
   .hosted-menu { display: inline-flex; align-self: flex-start; margin: 12px 16px; }
   .hosted-menu[aria-expanded="false"] + .kl-side { display: none; }
-  .kl-side { position: static; width: 100%; height: auto; }
+  .kl-side { width: 100%; height: auto; }
   .kl-main { width: 100%; padding: 12px 16px 32px; }
   .grid-2, .grid-3, .grid-4 { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
   .dashboard-charts, .dashboard-details { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
@@ -33,4 +33,132 @@
   .tx-item > .txn > div:last-child:empty { display: none; }
   .tx-detail > div { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   .tx-detail .row { flex-wrap: wrap; }
+}
+
+/* Page actions and overlays */
+.payment-page-actions, .settings-tabs, #bulkbar,
+.booking-segments, .booking-actions, .booking-actions > .row,
+.split-actions, .document-booking-actions, .document-booking-actions > .row {
+  flex-wrap: wrap;
+}
+.payment-page-actions, .payment-page-actions > *, .settings-tabs, #bulkbar > * { max-width: 100%; }
+#bulkbar { width: max-content; max-width: calc(100% - 2 * var(--s-4)); border-radius: var(--r-lg) !important; }
+#bulkbar .kls { min-width: 0; }
+.responsive-dialog { padding: var(--s-4); }
+.responsive-dialog > .modal { min-width: 0; max-width: 100%; max-height: min(90vh, 100%); }
+.responsive-dialog .modal__head { gap: var(--s-3); overflow-wrap: anywhere; }
+.responsive-dialog .modal__head > .iconbtn { flex: none; }
+#edit-modal .bs-panel { position: static; }
+#ef-txn { overflow-wrap: anywhere; }
+
+@media (max-width: 700px) {
+  .hosted-menu { position: sticky; top: var(--s-3); z-index: 802; background: var(--surface); }
+  .hosted-menu:hover { background: var(--surface-2); }
+  .kl-side {
+    position: fixed;
+    inset: 60px 0 auto;
+    z-index: 801;
+    max-height: calc(100dvh - 60px);
+    overflow-y: auto;
+    border-bottom: 1px solid var(--line-2);
+    box-shadow: var(--shadow-lg);
+  }
+  .booking-actions > .row { margin-left: auto; justify-content: flex-end; }
+  #ef-expense-fields { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+@media (max-height: 500px) {
+  .kl-side { overflow-y: auto; }
+  #doc-modal, #rep-modal { padding-top: var(--s-4) !important; }
+}
+
+/* Invoice and allocation editors */
+#items { container: invoice-items / inline-size; }
+#split-rows { container: payment-split / inline-size; }
+#dm-split { container: document-split / inline-size; }
+.invoice-period { flex-wrap: wrap; }
+.invoice-period > .field { min-width: min(100%, 8rem); }
+
+@media (max-width: 1100px) {
+  .invoice-form { --invoice-form-columns: minmax(0, 1fr); }
+}
+
+@container invoice-items (max-width: 420px) {
+  #items .item { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
+  #items .item .desc { grid-column: 1 / -1; }
+  #items .item .input { width: 100% !important; padding-inline: var(--s-2); }
+}
+
+@container payment-split (max-width: 420px) {
+  .split-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
+  .split-row > :first-child { grid-column: 1 / -1; }
+  .split-row > .input, .split-row > .kls { width: 100% !important; }
+}
+
+.dm-split-row .kls:has(.sl-vat) .kls-label { white-space: normal; overflow-wrap: anywhere; }
+
+@container document-split (max-width: 450px) {
+  .document-split-head { display: none !important; }
+  .dm-split-row {
+    --document-split-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    --document-split-label-display: block;
+    align-items: end !important;
+    padding-block: var(--s-2);
+  }
+  .dm-split-row > :first-child { grid-column: 1 / -1; }
+  .document-split-field > span { margin-bottom: var(--s-1); font-size: var(--fs-sm); }
+  .dm-split-row .input, .dm-split-row .kls-trigger { padding-inline: var(--s-2); }
+  .dm-split-row .sl-del { min-width: 28px; justify-self: end; justify-content: center; }
+}
+
+/* Populated invoice folders and recurring schedules */
+.record-list { container: records / inline-size; }
+@container records (max-width: 680px) {
+  .record-columns { display: none !important; }
+  .inv-row, .incoming-invoice-row, .schedule-row {
+    --record-party-wrap: normal;
+    gap: var(--s-2) var(--s-3) !important;
+    overflow-wrap: anywhere;
+  }
+  .record-party { grid-area: party; }
+  .record-amount { grid-area: amount; white-space: nowrap; }
+
+  .inv-row {
+    --record-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: "number amount amount" "party party party" "status pdf delete";
+  }
+  .invoice-row-number { grid-area: number; }
+  .invoice-row-status { grid-area: status; }
+  .invoice-row-pdf { grid-area: pdf; }
+  .inv-row .inv-del { grid-area: delete; opacity: 1; }
+
+  .incoming-invoice-row {
+    --record-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "party amount" "category receipt";
+  }
+  .incoming-invoice-category { grid-area: category; }
+  .incoming-invoice-receipt { grid-area: receipt; justify-self: end; }
+
+  .schedule-row {
+    --record-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "party amount" "interval date" "actions actions";
+  }
+  .schedule-interval { grid-area: interval; justify-self: start; }
+  .schedule-date { grid-area: date; justify-self: end; }
+  .schedule-actions { grid-area: actions; }
+}
+
+/* Reports and VAT details */
+.report-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); overflow-wrap: anywhere; }
+@media (max-width: 950px) {
+  .report-overview { grid-template-columns: minmax(0, 1fr); }
+}
+.vat-table { container: vat-report / inline-size; }
+@container vat-report (max-width: 500px) {
+  .vat-columns { display: none !important; }
+  .vat-row { --vat-row-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); }
+  .vat-row + .vat-row { border-top: 1px solid var(--line-3); }
+  .vat-row-title { grid-column: 1 / -1; overflow-wrap: anywhere; }
+  .vat-cell { overflow-wrap: anywhere; }
+  .vat-cell-label { display: block; font-size: 10px; font-weight: 500; }
 }

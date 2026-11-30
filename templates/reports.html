@@ -11,7 +11,7 @@
   </select>
 </div>
 
-<div class="grid-2" style="gap:28px;align-items:start">
+<div class="grid-2 report-overview" style="gap:28px;align-items:start">
 
   <div>
     <div class="overline" style="margin-bottom:16px">Überblick</div>
@@ -58,11 +58,11 @@
 </div>
 
 {# ── Report-Modal ── #}
-<div id="rep-modal" class="scrim" hidden style="align-items:flex-start;padding-top:44px">
+<div id="rep-modal" class="scrim responsive-dialog" hidden style="align-items:flex-start;padding-top:44px">
   <div class="modal modal--wide" style="width:min(640px,94vw)">
     <div class="modal__head" style="border-bottom:1px solid var(--line-3)">
       <div><h2 id="rm-title"></h2><div class="muted" id="rm-sub" style="font-size:13px;margin-top:2px"></div></div>
-      <button class="iconbtn" onclick="closeModal('rep-modal')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      <button class="iconbtn" type="button" aria-label="Schließen" onclick="closeModal('rep-modal')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
     <div class="modal__body" style="padding-top:18px">
       {% if gen %}<div class="row" style="gap:11px;align-items:center;background:var(--accent-tint);border-radius:12px;padding:12px 15px;margin-bottom:18px"><span style="width:22px;height:22px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span><span style="font-size:13.5px;color:var(--accent-deep)">Bericht für <b>{{ label }}</b> steht bereit.</span></div>{% endif %}
@@ -107,13 +107,13 @@
         </div>
         <div class="rep-body" data-r="ustva" hidden>
           {% macro kz(num, label, base, tax, kztax='') %}
-          <div style="display:grid;grid-template-columns:minmax(0,1fr) 46px 96px 46px 96px;gap:8px;align-items:center;padding:8px 0">
-            <span style="font-size:12.5px">{{ label }}</span>
-            <span class="num" style="font-size:11.5px;font-weight:600;color:var(--ink-2);background:var(--wash);border-radius:6px;padding:5px 0;text-align:center">{{ num }}</span>
-            {% if base is not none %}<span class="num" style="font-size:12.5px;font-weight:600;background:var(--surface);border:1px solid var(--field-border);border-radius:6px;padding:5px 8px;text-align:right">{{ base|eur }}</span>
+          <div class="vat-row" style="display:grid;grid-template-columns:var(--vat-row-columns,minmax(0,1fr) 46px 96px 46px 96px);gap:8px;align-items:center;padding:8px 0">
+            <span class="vat-row-title" style="font-size:12.5px">{{ label }}</span>
+            <span class="num vat-cell" style="font-size:11.5px;font-weight:600;color:var(--ink-2);background:var(--wash);border-radius:6px;padding:5px 0;text-align:center"><span class="vat-cell-label" hidden>Kz </span>{{ num }}</span>
+            {% if base is not none %}<span class="num vat-cell" style="font-size:12.5px;font-weight:600;background:var(--surface);border:1px solid var(--field-border);border-radius:6px;padding:5px 8px;text-align:right"><span class="vat-cell-label" hidden>Bemessung </span>{{ base|eur }}</span>
             {% else %}<span></span>{% endif %}
-            {% if tax is not none %}<span class="num" style="font-size:11.5px;font-weight:600;color:var(--ink-2);background:var(--wash);border-radius:6px;padding:5px 0;text-align:center">{{ kztax or 'a' }}</span>
-            <span class="num" style="font-size:12.5px;font-weight:600;background:var(--surface);border:1px solid var(--field-border);border-radius:6px;padding:5px 8px;text-align:right">{{ tax|eur }}</span>
+            {% if tax is not none %}{% if kztax or not hosted %}<span class="num vat-cell" style="font-size:11.5px;font-weight:600;color:var(--ink-2);background:var(--wash);border-radius:6px;padding:5px 0;text-align:center"><span class="vat-cell-label" hidden>Kz </span>{{ kztax or 'a' }}</span>{% else %}<span></span>{% endif %}
+            <span class="num vat-cell" style="font-size:12.5px;font-weight:600;background:var(--surface);border:1px solid var(--field-border);border-radius:6px;padding:5px 8px;text-align:right"><span class="vat-cell-label" hidden>Steuer </span>{{ tax|eur }}</span>
             {% else %}<span></span><span></span>{% endif %}
           </div>
           {% endmacro %}
@@ -131,8 +131,8 @@
             {% endfor %}
           </div>
           {% endif %}
-          <div style="border:1px solid var(--line-2);border-radius:12px;overflow:hidden">
-            <div style="display:grid;grid-template-columns:minmax(0,1fr) 46px 96px 46px 96px;gap:8px;padding:9px 14px;background:var(--surface-2);border-bottom:1px solid var(--line-3);font-size:10px;font-weight:600;text-transform:uppercase;color:var(--ink-4)"><span></span><span style="text-align:center">Kz</span><span style="text-align:center">Bemessung</span><span style="text-align:center">Kz</span><span style="text-align:center">Steuer</span></div>
+          <div class="vat-table" style="border:1px solid var(--line-2);border-radius:12px;overflow:hidden">
+            <div class="vat-columns" style="display:grid;grid-template-columns:minmax(0,1fr) 46px 96px 46px 96px;gap:8px;padding:9px 14px;background:var(--surface-2);border-bottom:1px solid var(--line-3);font-size:10px;font-weight:600;text-transform:uppercase;color:var(--ink-4)"><span></span><span style="text-align:center">Kz</span><span style="text-align:center">Bemessung</span><span style="text-align:center">Kz</span><span style="text-align:center">Steuer</span></div>
             <div style="padding:8px 14px">
               {% for num, lbl, base, kztax, tax in fig.kz_rows %}
               {{ kz(num, lbl, base, tax, kztax) }}

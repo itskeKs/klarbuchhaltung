@@ -122,18 +122,18 @@
 
 {% elif direction == 'out' %}
 {# ── Ausgangsrechnungen-Liste ── #}
-<div class="card" style="padding:0;overflow:hidden">
+<div class="card record-list" style="padding:0;overflow:hidden">
   <div class="row" style="gap:8px;padding:14px 20px;border-bottom:1px solid var(--line-3);flex-wrap:wrap">
     <button class="chip chip--active" data-f="all" onclick="invChip(this)">Alle</button>
     <button class="chip" data-f="open" onclick="invChip(this)">Offen</button>
     <button class="chip" data-f="paid" onclick="invChip(this)">Bezahlt</button>
   </div>
-  <div style="display:grid;grid-template-columns:120px minmax(0,1fr) 170px 130px 44px 32px;align-items:center;gap:16px;padding:11px 20px;border-bottom:1px solid var(--line-3);font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-4)">
+  <div class="record-columns" style="display:grid;grid-template-columns:var(--record-columns,120px minmax(0,1fr) 170px 130px 44px 32px);align-items:center;gap:16px;padding:11px 20px;border-bottom:1px solid var(--line-3);font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-4)">
     <span>Nr.</span><span>Kunde</span><span>Status</span><span style="text-align:right">Betrag</span><span></span><span></span>
   </div>
   {% for i in rows %}
   <div class="inv-row" data-paid="{{ '1' if i['paid_date'] else '0' }}"
-       style="display:grid;grid-template-columns:120px minmax(0,1fr) 170px 130px 44px 32px;align-items:center;gap:16px;padding:14px 20px;border-bottom:1px solid var(--line-3);cursor:pointer"
+       style="display:grid;grid-template-columns:var(--record-columns,120px minmax(0,1fr) 170px 130px 44px 32px);align-items:center;gap:16px;padding:14px 20px;border-bottom:1px solid var(--line-3);cursor:pointer"
        onclick="openInv(this)"
        data-no="{{ i['number'] }}" data-client="{{ i['customer_name'] }}" data-addr="{{ (i['customer_address'] or '')|replace(';', ', ') }}"
        data-vatid="{{ i['customer_vat_id'] or '' }}" data-issued="{{ i['issue_date']|de_date }}" data-due="{{ (i['paid_date'] or i['issue_date'])|de_date }}"
@@ -144,14 +144,14 @@
        {% if hosted %}data-pdf-ready="{{ '1' if i['pdf_path'] else '' }}"
        data-mail-recipient="{{ mail_drafts[i['id']][0] }}" data-mail-subject="{{ mail_drafts[i['id']][1] }}"
        data-mail-body="{{ mail_drafts[i['id']][2] }}"{% endif %}>
-    <div style="min-width:0"><div class="num" style="font-weight:600;font-size:14px">#{{ i['number'] }}</div><div class="muted" style="font-size:12px;margin-top:1px">{{ i['issue_date']|de_date }}</div></div>
-    <div style="min-width:0;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ i['customer_name'] }}</div>
-    <div>{% if i['paid_date'] %}<span class="status status--paid">Bezahlt</span>{% elif i['sent_at'] %}<span class="status" style="background:var(--azure-tint);color:var(--azure-deep)">Versendet</span>{% else %}<span class="status status--due">Offen</span>{% endif %}</div>
-    <div class="num" style="text-align:right;font-weight:600;font-size:16px">{{ i['gross']|eur }}</div>
+    <div class="invoice-row-number" style="min-width:0"><div class="num" style="font-weight:600;font-size:14px">#{{ i['number'] }}</div><div class="muted" style="font-size:12px;margin-top:1px">{{ i['issue_date']|de_date }}</div></div>
+    <div class="record-party" style="min-width:0;font-size:15px;font-weight:600;white-space:var(--record-party-wrap,nowrap);overflow:hidden;text-overflow:ellipsis">{{ i['customer_name'] }}</div>
+    <div class="invoice-row-status">{% if i['paid_date'] %}<span class="status status--paid">Bezahlt</span>{% elif i['sent_at'] %}<span class="status" style="background:var(--azure-tint);color:var(--azure-deep)">Versendet</span>{% else %}<span class="status status--due">Offen</span>{% endif %}</div>
+    <div class="num record-amount" style="text-align:right;font-weight:600;font-size:16px">{{ i['gross']|eur }}</div>
     {% if i['pdf_path'] %}
-    <a href="{{ url_for('invoice_pdf', iid=i['id']) }}" target="_blank" title="PDF" onclick="event.stopPropagation()" style="border:1px solid var(--field-border);background:var(--surface);width:32px;height:32px;border-radius:9px;color:var(--ink-2);display:flex;align-items:center;justify-content:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></a>
+    <a class="invoice-row-pdf" href="{{ url_for('invoice_pdf', iid=i['id']) }}" target="_blank" title="PDF" onclick="event.stopPropagation()" style="border:1px solid var(--field-border);background:var(--surface);width:32px;height:32px;border-radius:9px;color:var(--ink-2);display:flex;align-items:center;justify-content:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></a>
     {% else %}
-    <form method="post" action="{{ url_for('invoice_pdf_upload', iid=i['id']) }}" enctype="multipart/form-data" style="margin:0" onclick="event.stopPropagation()">
+    <form class="invoice-row-pdf" method="post" action="{{ url_for('invoice_pdf_upload', iid=i['id']) }}" enctype="multipart/form-data" style="margin:0" onclick="event.stopPropagation()">
       <label title="Kein PDF hinterlegt – hochladen" style="border:1px dashed var(--field-border);background:var(--surface);width:32px;height:32px;border-radius:9px;color:var(--ink-4);display:flex;align-items:center;justify-content:center;cursor:pointer">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
         <input type="file" name="pdf" accept=".pdf,image/*" onchange="this.form.submit()" style="display:none">
@@ -170,16 +170,16 @@
 
 {% else %}
 {# ── Eingangsrechnungen-Liste (Ausgaben) ── #}
-<div class="card" style="padding:0;overflow:hidden">
-  <div style="display:grid;grid-template-columns:minmax(0,1fr) 200px 130px 44px;align-items:center;gap:16px;padding:11px 20px;border-bottom:1px solid var(--line-3);font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-4)">
+<div class="card record-list" style="padding:0;overflow:hidden">
+  <div class="record-columns" style="display:grid;grid-template-columns:var(--record-columns,minmax(0,1fr) 200px 130px 44px);align-items:center;gap:16px;padding:11px 20px;border-bottom:1px solid var(--line-3);font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-4)">
     <span>Anbieter</span><span>Konto</span><span style="text-align:right">Betrag</span><span></span>
   </div>
   {% for e in rows %}
-  <div style="display:grid;grid-template-columns:minmax(0,1fr) 200px 130px 44px;align-items:center;gap:16px;padding:14px 20px;border-bottom:1px solid var(--line-3)">
-    <div style="min-width:0"><div style="font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ e['vendor'] }}</div><div class="muted" style="font-size:12px;margin-top:1px">{{ e['date']|de_date }}</div></div>
-    <div class="muted" style="font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ e['category'] }}</div>
-    <div class="num" style="text-align:right;font-weight:600;font-size:16px">{{ e['gross']|eur }}</div>
-    {% if e['receipt_path'] %}<a href="{{ url_for('expense_receipt', eid=e['id']) }}" target="_blank" title="Beleg" style="border:1px solid var(--field-border);background:var(--surface);width:32px;height:32px;border-radius:9px;color:var(--ink-2);display:flex;align-items:center;justify-content:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h9l5 5v13H5z"/><path d="M14 3v5h5"/></svg></a>{% else %}<span></span>{% endif %}
+  <div class="incoming-invoice-row" style="display:grid;grid-template-columns:var(--record-columns,minmax(0,1fr) 200px 130px 44px);align-items:center;gap:16px;padding:14px 20px;border-bottom:1px solid var(--line-3)">
+    <div class="record-party" style="min-width:0"><div style="font-weight:600;font-size:15px;white-space:var(--record-party-wrap,nowrap);overflow:hidden;text-overflow:ellipsis">{{ e['vendor'] }}</div><div class="muted" style="font-size:12px;margin-top:1px">{{ e['date']|de_date }}</div></div>
+    <div class="muted incoming-invoice-category" style="font-size:13px;white-space:var(--record-party-wrap,nowrap);overflow:hidden;text-overflow:ellipsis">{{ e['category'] }}</div>
+    <div class="num record-amount" style="text-align:right;font-weight:600;font-size:16px">{{ e['gross']|eur }}</div>
+    {% if e['receipt_path'] %}<a class="incoming-invoice-receipt" href="{{ url_for('expense_receipt', eid=e['id']) }}" target="_blank" title="Beleg" style="border:1px solid var(--field-border);background:var(--surface);width:32px;height:32px;border-radius:9px;color:var(--ink-2);display:flex;align-items:center;justify-content:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h9l5 5v13H5z"/><path d="M14 3v5h5"/></svg></a>{% else %}<span></span>{% endif %}
   </div>
   {% else %}<div class="muted" style="padding:44px;text-align:center">Keine Belege in {{ year }}.</div>{% endfor %}
 </div>
