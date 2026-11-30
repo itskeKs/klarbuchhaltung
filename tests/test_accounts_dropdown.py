@@ -80,10 +80,22 @@ def test_neutrales_privatkonto_wird_nicht_als_aufwand_gezaehlt(sandbox):
     assert core.is_neutral_account("1800 - Privatentnahmen allgemein")
 
 
-def test_shared_presets_exclude_special_cases_requiring_separate_vat_review(sandbox):
+def test_shared_presets_exclude_cases_requiring_dedicated_accounting(sandbox):
     accounts = _nums(core.expense_accounts({}))
-    excluded = {"1525", "4138", "4360", "4380", "4510", "4520", "4650", "4668", "4750", "4910", "4970"}
+    excluded = {
+        "0480", "1525", "4138", "4360", "4380", "4510", "4520", "4650", "4668", "4750", "4910", "4970",
+    }
     assert accounts & excluded == set()
+
+
+def test_shared_waste_preset_identifies_vat_bearing_commercial_service(sandbox):
+    waste_accounts = [account for account in core.expense_accounts({}) if account.startswith("4969 - ")]
+    assert waste_accounts == ["4969 - Gewerbliche Abfallentsorgung (mit USt.)"]
+
+
+def test_employee_travel_preset_identifies_invoiced_services(sandbox):
+    travel = [account for account in core.expense_accounts({}) if account.startswith("4660 - ")]
+    assert travel == ["4660 - Reisekosten Arbeitnehmer (Firmenrechnung)"]
 
 
 @pytest.mark.parametrize("shipped", [SHIPPED_SETUP_ACCOUNTS, SHIPPED_EXAMPLE_ACCOUNTS],
