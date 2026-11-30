@@ -89,7 +89,7 @@ def test_shared_presets_exclude_cases_requiring_dedicated_accounting(sandbox):
 
 
 @pytest.mark.parametrize("number, label", [
-    ("4210", "Miete (meist ohne USt.)"),
+    ("4210", "Gewerbemiete mit ausgewiesener deutscher USt."),
     ("4240", "Gas, Strom, Wasser (Steuersatz laut Rechnung)"),
     ("4640", "Abziehbare Repräsentationskosten"),
     ("4670", "Reisekosten Unternehmer (Fahrt/Übernachtung laut Rechnung)"),

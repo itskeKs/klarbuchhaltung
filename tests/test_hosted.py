@@ -262,14 +262,21 @@ def shipped_example_expense_catalog(sandbox):
 
 
 @pytest.mark.usefixtures("shipped_example_expense_catalog")
-def test_hosted_exempt_rent_preset_keeps_explicit_zero_rate(sandbox, monkeypatch, conn):
+@pytest.mark.parametrize("account, rate, net, vat", [
+    ("4210 - Gewerbemiete mit ausgewiesener deutscher USt.", 19, 1000, 190),
+    ("4210 - Gewerbemiete ohne USt. (eigenes Konto)", 0, 1190, 0),
+], ids=["shared-default", "exempt-custom"])
+def test_hosted_rent_preserves_selected_account_and_vat(sandbox, monkeypatch, conn, account, rate, net, vat):
     import core
 
+    if rate == 0:
+        core.add_custom_account(account)
     today = date.today()
     payment_date = today.isoformat()
-    core.create_manual_transaction(conn, payment_date, "Exempt commercial rent", -1190)
+    core.create_manual_transaction(conn, payment_date, "Commercial rent", -1190)
     probe = """<iframe src="/zahlungen" width="360" height="740"></iframe><pre></pre><script>
         const frame = document.querySelector('iframe');
+        const report = (...values) => document.querySelector('pre').textContent = JSON.stringify(values);
         frame.onload = () => {
           const doc = frame.contentDocument;
           doc.querySelector('.skr-assign').click();
@@ -277,28 +284,29 @@ def test_hosted_exempt_rent_preset_keeps_explicit_zero_rate(sandbox, monkeypatch
           const search = doc.querySelector('#ef-skr-q');
           search.value = '4210';
           search.dispatchEvent(new Event('input'));
-          doc.querySelector('#ef-skr-list .bs-opt').click();
-          doc.querySelector('#ef-tax [data-v="0"]').click();
+          const options = [...doc.querySelectorAll('#ef-skr-list .bs-opt')];
+          const option = options.find(o => o.dataset.full === %s);
+          if (!option) { report('missing expected account', options.map(o => o.dataset.full)); return; }
+          option.click();
+          if (%d === 0) doc.querySelector('#ef-tax [data-v="0"]').click();
           frame.onload = () => {
             const reopened = frame.contentDocument;
             reopened.querySelector('.skrbox[data-kind="expense"]').click();
-            document.querySelector('pre').textContent = JSON.stringify([
-              reopened.querySelector('#ef-category').value, reopened.querySelector('#ef-vat').value]);
+            report(reopened.querySelector('#ef-category').value, reopened.querySelector('#ef-vat').value);
           };
           doc.querySelector('#edit-form button[type=submit]').click();
         };
-    </script>"""
-    account = "4210 - Miete (meist ohne USt.)"
-    assert hosted_layout_probe(sandbox, monkeypatch, probe) == [account, "0"]
+    </script>""" % (json.dumps(account), rate)
+    assert hosted_layout_probe(sandbox, monkeypatch, probe) == [account, str(rate)]
 
     expense, = core.list_expenses(conn)
-    assert (expense["category"], expense["net"], expense["vat"]) == (account, 1190, 0)
+    assert (expense["category"], expense["net"], expense["vat"]) == (account, net, vat)
     cfg = core.load_config()
     euer = core.euer(conn, cfg, payment_date, payment_date)
-    assert euer["by_cat"] == [(account, 1190)]
+    assert euer["by_cat"] == [(account, net)]
     assert euer["betriebsausgaben"] == 1190
     quarter = (today.month - 1) // 3 + 1
-    assert core.vat_data(conn, cfg, today.year, quarter)["vorsteuer"] == 0
+    assert core.vat_data(conn, cfg, today.year, quarter)["vorsteuer"] == vat
 
 
 @pytest.mark.usefixtures("shipped_example_expense_catalog")

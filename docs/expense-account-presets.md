@@ -19,7 +19,7 @@ The table covers all 91 choices reported in [the SumUp inventory](https://github
 | Office | Büroausstattung / Hardware (über EUR 1000) | Open for asset purchases, including low-value assets (0480). The ordinary expense path recognizes the purchase immediately. It cannot establish asset eligibility, the depreciation basis or the write-off schedule. |
 | Office | Bücher und Zeitschriften / Aus- und Fortbildung / Kleingeräte | 4940 for professional literature, 4945 for training, 4985 only for directly deductible tools and small devices. Durable tools requiring capitalization remain open. Choose the rate on the receipt, including 7% for a qualifying publication or zero for exempt training. |
 | Office | Software / Sonstige allgem. Kosten | 4980 for a running software subscription, 4900 for other operating expenses. Acquired intangible assets are a separate case. |
-| Premises | Miete / Heizung und Klimatisierung | 4210 for business premises. Select **ohne USt.** for an exempt lease. Use a VAT rate only when the lease or invoice specifies it. Use 4230 for running heating costs. An installed air conditioning system needs an asset assessment. |
+| Premises | Miete / Heizung und Klimatisierung | 4210 only for business premises rent with German VAT explicitly shown on the lease or invoice. Exempt leases remain open as shared presets because the ordinary expense entry initially selects 19%. Use 4230 for running heating costs. An installed air conditioning system needs an asset assessment. |
 | Premises | Gas / Strom / Wasser | All three utilities use 4240. Select the rate shown on the invoice. A €107 water bill showing 7% VAT contributes €100 net expense and €7 input VAT. |
 | Premises | Abfallgebühren / Reinigung / Instandhaltung | 4969 applies to commercial waste collection invoiced with VAT. Municipal waste charges without VAT remain open because the picker initially selects 19%. Use 4250 for cleaning and 4260 for maintenance of business premises. |
 | Vehicles | Kfz-Betriebskosten / Mietwagen | 4530 for running costs, 4595 for short-term business vehicle hire. |
@@ -50,4 +50,4 @@ The table covers all 91 choices reported in [the SumUp inventory](https://github
 
 ## Reading earlier bookings
 
-Earlier bookings retain their saved account text. Older presets used 4250 for office rent and 4909 for bank charges. For new standard bookings, use 4210 for premises rent and 4250 for cleaning. The table explains the open bank fee case. Deliberately configured account lists remain profile-specific.
+Earlier bookings retain their saved account text. Older presets used 4250 for office rent and 4909 for bank charges. For new standard bookings, use 4210 for business premises rent invoiced with German VAT and 4250 for cleaning. The table explains the open bank fee case. Deliberately configured account lists remain profile-specific.

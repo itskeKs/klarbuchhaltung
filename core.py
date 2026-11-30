@@ -400,7 +400,7 @@ DEFAULT_EXPENSE_ACCOUNTS = [
     "4945 - Fortbildungskosten / Weiterbildung",
     "4985 - Sofort abziehbare Werkzeuge und Kleingeräte",
     "4980 - Software / SaaS / sonstiger Betriebsbedarf",
-    "4210 - Miete (meist ohne USt.)",
+    "4210 - Gewerbemiete mit ausgewiesener deutscher USt.",
     "4230 - Heizung",
     "4240 - Gas, Strom, Wasser (Steuersatz laut Rechnung)",
     "4250 - Reinigung",
