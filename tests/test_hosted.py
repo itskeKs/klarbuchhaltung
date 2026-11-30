@@ -249,17 +249,64 @@ def test_hosted_fuel_expense_uses_shared_account_on_save_and_reopen(sandbox, mon
     assert core.vat_data(conn, cfg, today.year, quarter)["vorsteuer"] == 19
 
 
-def test_hosted_receipt_keeps_learned_category_from_shipped_catalog(sandbox, monkeypatch, conn):
+@pytest.fixture
+def shipped_example_expense_catalog(sandbox):
     import core
-    from app import app
 
-    legacy = "4945 - Fortbildungskosten"
-    shipped = ["4920 - Telefon", "4930 - Bürobedarf", legacy,
+    shipped = ["4920 - Telefon", "4930 - Bürobedarf", "4945 - Fortbildungskosten",
                "4909 - Bankgebühren / Nebenkosten Geldverkehr",
                "4980 - Software / SaaS / sonstiger Betriebsbedarf", "4980 - Sonstiges"]
     config = core.CONFIG_PATH.read_text(encoding="utf-8").split("[bookkeeping]", 1)[0]
     core.CONFIG_PATH.write_text(config + "[bookkeeping]\nexpense_accounts = " +
                                 json.dumps(shipped, ensure_ascii=False), encoding="utf-8")
+
+
+@pytest.mark.usefixtures("shipped_example_expense_catalog")
+def test_hosted_exempt_rent_preset_keeps_explicit_zero_rate(sandbox, monkeypatch, conn):
+    import core
+
+    today = date.today()
+    payment_date = today.isoformat()
+    core.create_manual_transaction(conn, payment_date, "Exempt commercial rent", -1190)
+    probe = """<iframe src="/zahlungen" width="360" height="740"></iframe><pre></pre><script>
+        const frame = document.querySelector('iframe');
+        frame.onload = () => {
+          const doc = frame.contentDocument;
+          doc.querySelector('.skr-assign').click();
+          doc.querySelector('#ef-skr-trigger').click();
+          const search = doc.querySelector('#ef-skr-q');
+          search.value = '4210';
+          search.dispatchEvent(new Event('input'));
+          doc.querySelector('#ef-skr-list .bs-opt').click();
+          doc.querySelector('#ef-tax [data-v="0"]').click();
+          frame.onload = () => {
+            const reopened = frame.contentDocument;
+            reopened.querySelector('.skrbox[data-kind="expense"]').click();
+            document.querySelector('pre').textContent = JSON.stringify([
+              reopened.querySelector('#ef-category').value, reopened.querySelector('#ef-vat').value]);
+          };
+          doc.querySelector('#edit-form button[type=submit]').click();
+        };
+    </script>"""
+    account = "4210 - Miete (meist ohne USt.)"
+    assert hosted_layout_probe(sandbox, monkeypatch, probe) == [account, "0"]
+
+    expense, = core.list_expenses(conn)
+    assert (expense["category"], expense["net"], expense["vat"]) == (account, 1190, 0)
+    cfg = core.load_config()
+    euer = core.euer(conn, cfg, payment_date, payment_date)
+    assert euer["by_cat"] == [(account, 1190)]
+    assert euer["betriebsausgaben"] == 1190
+    quarter = (today.month - 1) // 3 + 1
+    assert core.vat_data(conn, cfg, today.year, quarter)["vorsteuer"] == 0
+
+
+@pytest.mark.usefixtures("shipped_example_expense_catalog")
+def test_hosted_receipt_keeps_learned_category_from_shipped_catalog(sandbox, monkeypatch, conn):
+    import core
+    from app import app
+
+    legacy = "4945 - Fortbildungskosten"
     assert legacy not in core.expense_accounts(core.load_config())
 
     monkeypatch.setitem(app.config, "KLAR_HOSTED", True)
