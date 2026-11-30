@@ -87,6 +87,8 @@ Show **E-Mail vorbereiten** on outgoing invoices with a PDF. Prefill the recipie
 available, open the draft in the user's email application and offer a PDF download to attach.
 When users book an uploaded document independently, ask for its gross amount and date.
 When linked to an open outgoing payment, use that payment's amount and date.
+If a learned vendor account is outside the active catalog, preselect its saved label in
+the account picker for the current receipt.
 
 On narrow cards, wrap invoice identifiers and parties while keeping amounts, status and row
 actions together. Recurring schedules keep the customer, interval, next run and amount in one

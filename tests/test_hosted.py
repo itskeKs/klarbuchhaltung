@@ -249,6 +249,73 @@ def test_hosted_fuel_expense_uses_shared_account_on_save_and_reopen(sandbox, mon
     assert core.vat_data(conn, cfg, today.year, quarter)["vorsteuer"] == 19
 
 
+def test_hosted_receipt_keeps_learned_category_from_shipped_catalog(sandbox, monkeypatch, conn):
+    import core
+    from app import app
+
+    legacy = "4945 - Fortbildungskosten"
+    shipped = ["4920 - Telefon", "4930 - Bürobedarf", legacy,
+               "4909 - Bankgebühren / Nebenkosten Geldverkehr",
+               "4980 - Software / SaaS / sonstiger Betriebsbedarf", "4980 - Sonstiges"]
+    config = core.CONFIG_PATH.read_text(encoding="utf-8").split("[bookkeeping]", 1)[0]
+    core.CONFIG_PATH.write_text(config + "[bookkeeping]\nexpense_accounts = " +
+                                json.dumps(shipped, ensure_ascii=False), encoding="utf-8")
+    assert legacy not in core.expense_accounts(core.load_config())
+
+    monkeypatch.setitem(app.config, "KLAR_HOSTED", True)
+    prior_id = core.add_document(conn, b"Already booked", "history.txt", vendor="Training vendor")
+    response = app.test_client().post(f"/documents/{prior_id}/confirm?json=1", data={
+        "category": legacy, "vat_rate": "0", "document_amount": "60", "document_date": "2026-02-01"})
+    assert response.get_json()["ok"]
+    prior = dict(core.list_expenses(conn)[0])
+    other_id = core.add_document(conn, b"Other vendor", "other.txt", vendor="Office vendor",
+                                 amount=12, doc_date="2026-02-02")
+    training_id = core.add_document(conn, b"New receipt", "training.txt", vendor="Training vendor",
+                                    amount=72, doc_date="2026-02-03")
+
+    probe = """<iframe src="/files" width="360" height="740"></iframe><pre></pre><script>
+        const frame = document.querySelector('iframe');
+        frame.onload = () => {
+          const doc = frame.contentDocument;
+          const row = doc.querySelector('[data-name="training.txt"]');
+          const select = doc.querySelector('#dm-single select[name=category]');
+          const trigger = select.parentElement.querySelector('.kls-trigger');
+          const label = () => trigger.querySelector('.kls-label').textContent;
+          const legacy = row.dataset.ruleCat;
+          const option = () => [...doc.querySelectorAll('.kls-panel:not([hidden]) .kls-opt')]
+            .find(o => o.querySelector('span').textContent === legacy);
+
+          row.querySelector('button').click();
+          const prefilled = [select.value, label()];
+          trigger.click();
+          const listed = Boolean(option());
+          if (option()) { option().click(); trigger.click(); }
+          doc.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight'}));
+          const other = [doc.querySelector('#dm-name').textContent, select.value, label()];
+          if (!trigger.classList.contains('open')) trigger.click();
+          const leaked = Boolean(option()) || [...select.options].some(o => o.value === legacy);
+          doc.querySelector('#dm-prev').click();
+          const observer = new MutationObserver(() => {
+            if (row.dataset.status !== 'matched') return;
+            observer.disconnect();
+            document.querySelector('pre').textContent = JSON.stringify([prefilled, listed, other, leaked]);
+          });
+          observer.observe(row, {attributes:true, attributeFilter:['data-status']});
+          doc.querySelector('#dm-book').click();
+        };
+    </script>"""
+    assert hosted_layout_probe(sandbox, monkeypatch, probe) == [
+        [legacy, legacy], True, ["other.txt", "4920 - Telefon", "4920 - Telefon"], False]
+
+    assert core.get_document(conn, other_id)["status"] == "to_review"
+    receipt = core.get_document(conn, training_id)
+    assert receipt["status"] == "matched"
+    previous, expense = core.list_expenses(conn)
+    assert dict(previous) == prior
+    assert (expense["id"], expense["category"], expense["vat_rate"], expense["gross"]) == (
+        receipt["expense_id"], legacy, 0, 72)
+
+
 def test_hosted_mobile_shared_layout(sandbox, monkeypatch):
     cases = [(width, path, columns) for width in (360, 390, 1280)
              for path, columns in (("/invoices", 2), ("/zahlungen", 3), ("/", 4))]

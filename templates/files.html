@@ -149,6 +149,7 @@
     document.querySelectorAll('.doc-row').forEach(r=>{ const ok=(s==='all'||r.dataset.status===s); r.style.display=ok?'grid':'none'; if(ok)any=true; });
     $('doc-empty').style.display=any?'none':'block'; }
   function fillModal(r){ const d=r.dataset;
+    $('doc-modal').querySelector('.kls-trigger.open')?.click();
     $('dm-name').textContent=d.name;
     $('dm-vendor').value=d.vendor||'';
     $('dm-amount').value={% if hosted %}d.amount||''{% else %}d.amount?(d.amount+' €'):'—'{% endif %};
@@ -166,15 +167,24 @@
     if(d.ruleCat || d.rulePriv!=null) rule={category:d.ruleCat||'', vat_rate:d.ruleVat||'', private_share:d.rulePriv!=null?d.rulePriv:0};
     else if(d.vendor && learnedRules[d.vendor]) rule=learnedRules[d.vendor];
     priv.value = rule ? rule.private_share : '0';
-    // Konto: Regel anwenden, sonst auf erste Option zurücksetzen (kein Übernehmen vom Vor-Beleg)
-    let catMatched=false;
-    if(rule && rule.category){ [...catSel.options].forEach(o=>{ if(o.value===rule.category){ catSel.value=rule.category; catMatched=true; } }); }
-    if(!catMatched) catSel.selectedIndex=0;
+    // Keep a learned category outside the current catalog available for this receipt only.
+    catSel.querySelector('option[data-learned-category]')?.remove();
+    const learnedCategory = rule?.category;
+    if (learnedCategory) {
+      if (![...catSel.options].some(option => option.value === learnedCategory)) {
+        const option = new Option(learnedCategory, learnedCategory);
+        option.dataset.learnedCategory = '';
+        catSel.add(option);
+      }
+      catSel.value = learnedCategory;
+    } else {
+      catSel.selectedIndex = 0;
+    }
     vatSel.value = (rule && rule.vat_rate) ? String(rule.vat_rate) : '19';
     // WICHTIG: change auslösen, damit die aufgewerteten Klar-Dropdowns ihr sichtbares Label aktualisieren
     catSel.dispatchEvent(new Event('change', {bubbles:true}));
     vatSel.dispatchEvent(new Event('change', {bubbles:true}));
-    const hint=$('dm-rule-hint'); if(hint) hint.style.display = (rule && catMatched) ? 'inline-flex' : 'none';
+    const hint=$('dm-rule-hint'); if(hint) hint.style.display = learnedCategory ? 'inline-flex' : 'none';
     const book=$('dm-book'); if(book){ const canBook=d.status==='to_review'; book.disabled=!canBook; book.textContent=canBook?'Verbuchen & weiter':'Bereits verbucht'; }
     // Split-Zustand je Beleg zurücksetzen
     {% if hosted %}updateHostedFields();{% else %}curGross=parseFloat(d.amount)||0;{% endif %}

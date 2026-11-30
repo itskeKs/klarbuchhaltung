@@ -8,31 +8,31 @@ The table covers all 91 choices reported in [the SumUp inventory](https://github
 
 | Group | Reference choice | Preset or open case |
 | --- | --- | --- |
-| Advertising | Werbekosten / Repräsentationskosten / Bewirtung | 4600 / 4640 / 4650 respectively. The account alone does not determine the deductible share of entertainment. |
+| Advertising | Werbekosten / Repräsentationskosten / Bewirtung | 4600 for advertising and 4640 for deductible representation costs. Client entertainment (4650) is open. The ordinary expense entry recognizes the full net amount and cannot distinguish deductible and non-deductible portions while retaining the correct input VAT. |
 | Advertising | Reisekosten (Mitarbeiter) / Reisekosten (Inhaber) | 4660 for employee travel, 4670 for proprietor travel. |
 | Sales | Geschenke und Streuartikel | Open. Gifts and low-value promotional items have different deductibility and posting rules. |
 | Sales | Verkaufsprovisionen / Versand, Transport und Logistik / Verpackung | 4760 / 4730 (outbound freight) / 4710 respectively. |
-| Sales | Transportversicherung | Existing general insurance account 4360, with **ohne USt.** for an insurance premium without deductible VAT. A dedicated 4750 preset would need an appropriate tax default. |
+| Sales | Transportversicherung | Open. Transport insurance (4750) needs a default suitable for premiums without deductible VAT. |
 | Business services | Beratungsservice | 4950 for professional advice. |
 | Business services | Forschungsdienste / Kreative Dienste / Sonstige Geschäftsdienste | 3100 for subcontracted work used to deliver the business's own goods or services. Open for other uses. For example, design for an advertisement belongs under 4600. |
-| Office | Bürobedarf / Porto / Telefon und Kommunikation / Internet | 4930 / 4910 / 4920 / 4925 respectively. |
+| Office | Bürobedarf / Porto / Telefon und Kommunikation / Internet | 4930 for supplies, 4920 for telephone and 4925 for internet. Postage (4910) is open because ordinary stamps without deductible VAT would inherit 19%. |
 | Office | Büroausstattung / Hardware (über EUR 1000) | Open for asset purchases. Existing 0480 is available for qualifying low-value assets. The payment alone cannot establish eligibility, the depreciation basis or the schedule. |
-| Office | Bücher und Zeitschriften / Aus- und Fortbildung / Kleingeräte | 4940 for professional literature, 4945 for training, 4985 for expensed tools and small devices. |
+| Office | Bücher und Zeitschriften / Aus- und Fortbildung / Kleingeräte | 4940 for professional literature, 4945 for training, 4985 for expensed tools and small devices. Choose the rate on the receipt, including 7% for a qualifying publication or zero for exempt training. |
 | Office | Software / Sonstige allgem. Kosten | 4980 for a running software subscription, 4900 for other operating expenses. Acquired intangible assets are a separate case. |
 | Premises | Miete / Heizung und Klimatisierung | 4210 for business premises, 4230 for running heating costs. An installed air conditioning system needs an asset assessment. |
 | Premises | Gas / Strom / Wasser | All three utilities use 4240. |
 | Premises | Abfallgebühren / Reinigung / Instandhaltung | 4969 / 4250 / 4260 for waste disposal, cleaning and maintenance of business premises. |
 | Vehicles | Kfz-Betriebskosten / Mietwagen | 4530 for running costs, 4595 for short-term business vehicle hire. |
-| Vehicles | Kfz-Versicherung / Kfz-Steuern | For insurance the existing general 4360 account accepts **ohne USt.**. Dedicated 4520 and 4510 presets are open. The ordinary payment form initially selects 19% input VAT, which would overstate deductible VAT on a premium or vehicle tax assessment. |
+| Vehicles | Kfz-Versicherung / Kfz-Steuern | Open for accounts 4520 and 4510. The ordinary payment form initially selects 19% input VAT, which would overstate deductible VAT on a premium or vehicle tax assessment. |
 | Vehicles | PKW-Kauf / Kauf anderer Fahrzeuge | Open. A vehicle purchase requires an asset record and depreciation. |
 | Vehicles | Verwendung von Gegenst.19% USt. (Firmenwagen) / Fahrtkosten Wohnung-Arbeit (Firmenwagen) | Open. Private use and commuting adjustments require benefit valuation and separate tax treatment. |
 | Tangible assets | Grundbesitz / Gebäude / Technische Anlagen / Maschinen | Open. Land, buildings, equipment and machinery need asset accounting, including a distinction between depreciable assets and land. |
-| Tangible assets | Kautionen | Existing 1525 for a refundable deposit. Select **ohne USt.** when splitting a payment or booking a document. Those forms initially select 19%, which can overstate input VAT. [Deposit VAT follow-up](https://github.com/itskeKs/klarbuchhaltung/issues/23). |
+| Tangible assets | Kautionen | Open. A refundable deposit on 1525 is neutral in the EÜR. In profiles that explicitly configure this account, split and document forms initially select 19%, which can overstate input VAT. [Deposit VAT follow-up](https://github.com/itskeKs/klarbuchhaltung/issues/23). |
 | Intangibles and investments | Kapitalanlagen / Patente und Rechte | Open. Investments and acquired rights need capital treatment. |
 | Materials | Waren / Rohstoffe / Fremdleistung | 3200 for goods purchased for resale, 3000 for purchased materials, 3100 for subcontracted work. Choose the applicable VAT treatment separately. |
-| Insurance and fees | Versicherung / Beiträge / Lizenzgebühren | 4360 business insurance, 4380 subscriptions and contributions, 4964 time-limited rights of use. |
+| Insurance and fees | Versicherung / Beiträge / Lizenzgebühren | Insurance (4360) and membership dues (4380) are open because a premium or contribution without deductible VAT would inherit 19%. Use 4964 for time-limited rights of use with the tax treatment from the receipt. |
 | Professional fees | Rechtskosten / Abschluss- und Prüfungskosten / Buchführungskosten | 4950 / 4957 / 4955 respectively. |
-| Finance | Kosten des Geldverkehrs | 4970 for bank charges. |
+| Finance | Kosten des Geldverkehrs | Open. Exempt fees on 4970 would inherit 19% input VAT in the expense form. The separate Bankgebühr action also omits the expense from EÜR. [Bank fee follow-up](https://github.com/itskeKs/klarbuchhaltung/issues/25). |
 | Finance | Zinsen und ähnliche Ausgaben | Open. The ledger treats 1000–2999 as neutral for EÜR, which would suppress expense recognition for a 21xx interest account. |
 | Finance | Finanzielle Berichtigungen / Uneinbringliche Forderungen / Skonto | Open. Adjustments, write-offs and discounts require the original transaction and its VAT treatment. |
 | Finance | Einlage Inhaber / Entnahme Inhaber | Open as expense presets. Capital movements need their direction and private classification. |
@@ -50,4 +50,4 @@ The table covers all 91 choices reported in [the SumUp inventory](https://github
 
 ## Reading earlier bookings
 
-Earlier bookings keep their saved account text. Older presets used 4250 for office rent and 4909 for bank charges. For new standard bookings, the applicable choices are 4210 for premises rent, 4250 for cleaning and 4970 for bank charges. Deliberately configured account lists remain profile-specific.
+Earlier bookings retain their saved account text. Older presets used 4250 for office rent and 4909 for bank charges. For new standard bookings, use 4210 for premises rent and 4250 for cleaning. The table explains the open bank fee case. Deliberately configured account lists remain profile-specific.

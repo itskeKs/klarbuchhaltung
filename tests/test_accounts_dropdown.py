@@ -82,8 +82,8 @@ def test_neutrales_privatkonto_wird_nicht_als_aufwand_gezaehlt(sandbox):
 
 def test_shared_presets_exclude_special_cases_requiring_separate_vat_review(sandbox):
     accounts = _nums(core.expense_accounts({}))
-    assert "4360" in accounts
-    assert accounts.isdisjoint({"4510", "4520", "4750", "4138", "4668"})
+    excluded = {"1525", "4138", "4360", "4380", "4510", "4520", "4650", "4668", "4750", "4910", "4970"}
+    assert accounts & excluded == set()
 
 
 @pytest.mark.parametrize("shipped", [SHIPPED_SETUP_ACCOUNTS, SHIPPED_EXAMPLE_ACCOUNTS],
