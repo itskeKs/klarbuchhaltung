@@ -83,7 +83,7 @@ def test_neutrales_privatkonto_wird_nicht_als_aufwand_gezaehlt(sandbox):
 def test_shared_presets_exclude_cases_requiring_dedicated_accounting(sandbox):
     accounts = _nums(core.expense_accounts({}))
     excluded = {
-        "0480", "1525", "4138", "4360", "4380", "4510", "4520", "4650", "4668", "4750", "4910", "4970",
+        "0480", "1525", "4138", "4360", "4380", "4510", "4520", "4650", "4668", "4670", "4750", "4910", "4970",
     }
     assert accounts & excluded == set()
 
@@ -92,7 +92,6 @@ def test_shared_presets_exclude_cases_requiring_dedicated_accounting(sandbox):
     ("4210", "Gewerbemiete mit ausgewiesener deutscher USt."),
     ("4240", "Gas, Strom, Wasser (Steuersatz laut Rechnung)"),
     ("4640", "Abziehbare Repräsentationskosten"),
-    ("4670", "Reisekosten Unternehmer (Fahrt/Übernachtung laut Rechnung)"),
     ("4969", "Gewerbliche Abfallentsorgung (mit USt.)"),
     ("4985", "Sofort abziehbare Werkzeuge und Kleingeräte"),
 ])
@@ -103,7 +102,7 @@ def test_shared_presets_identify_supported_booking_cases(sandbox, number, label)
 
 def test_employee_travel_preset_identifies_invoiced_services(sandbox):
     travel = [account for account in core.expense_accounts({}) if account.startswith("4660 - ")]
-    assert travel == ["4660 - Reisekosten Arbeitnehmer (Firmenrechnung)"]
+    assert travel == ["4660 - Reisekosten Arbeitnehmer (Inlandsreise, Rechnung mit deutscher USt.)"]
 
 
 @pytest.mark.parametrize("shipped", [SHIPPED_SETUP_ACCOUNTS, SHIPPED_EXAMPLE_ACCOUNTS],
