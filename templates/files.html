@@ -86,7 +86,7 @@
         <p id="dm-error" role="alert" style="color:var(--coral-deep)" hidden></p>
         <div id="dm-single" class="grid-2">
           <div class="field"><label>Buchungssatz (SKR03)</label>
-            <select class="select" name="category">{% for a in expense_accounts %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select></div>
+            <select class="select" name="category"><option value="">Konto wählen</option>{% for a in expense_accounts %}<option value="{{ a }}">{{ a }}</option>{% endfor %}</select></div>
           <div class="field"><label>Steuersatz</label>
             <select class="select" name="vat_rate"><option value="">Steuer wählen</option><option value="19">19% VSt.</option><option value="7">7% VSt.</option><option value="0">ohne USt./VSt.</option></select></div>
           <div class="field"><label>Privatanteil % <span id="dm-rule-hint" class="muted" style="display:none;align-items:center;gap:4px;font-weight:500;font-size:11px;color:var(--accent-deep)">· für diesen Anbieter gemerkt</span></label><input class="input" name="private_share" value="0"></div>
@@ -167,19 +167,11 @@
     if(d.ruleCat || d.rulePriv!=null) rule={category:d.ruleCat||'', vat_rate:d.ruleVat||'', private_share:d.rulePriv!=null?d.rulePriv:0};
     else if(d.vendor && learnedRules[d.vendor]) rule=learnedRules[d.vendor];
     priv.value = rule ? rule.private_share : '0';
-    // Keep a learned category outside the current catalog available for this receipt only.
-    catSel.querySelector('option[data-learned-category]')?.remove();
     const learnedCategory = rule?.category;
-    if (learnedCategory) {
-      if (![...catSel.options].some(option => option.value === learnedCategory)) {
-        const option = new Option(learnedCategory, learnedCategory);
-        option.dataset.learnedCategory = '';
-        catSel.add(option);
-      }
-      catSel.value = learnedCategory;
-    } else {
-      catSel.selectedIndex = 0;
-    }
+    const firstAccount = catSel.options[1]?.value || '';
+    const unavailableAccount = learnedCategory && ![...catSel.options].some(option => option.value === learnedCategory);
+    catSel.value = unavailableAccount ? '' : (learnedCategory || firstAccount);
+    catSel.dataset.splitDefault = unavailableAccount ? '' : firstAccount;
     vatSel.querySelector('option[data-learned-vat]')?.remove();
     const learnedRate = String(rule?.vat_rate ?? '');
     if (/^\d+$/.test(learnedRate) && ![...vatSel.options].some(option => option.value === learnedRate)) {
@@ -187,7 +179,7 @@
       option.dataset.learnedVat = '';
       vatSel.add(option);
     }
-    vatSel.value = [...vatSel.options].some(option => option.value === learnedRate) ? learnedRate : '';
+    vatSel.value = '';
     // WICHTIG: change auslösen, damit die aufgewerteten Klar-Dropdowns ihr sichtbares Label aktualisieren
     catSel.dispatchEvent(new Event('change', {bubbles:true}));
     vatSel.dispatchEvent(new Event('change', {bubbles:true}));
@@ -219,14 +211,14 @@
   function splitRow(pre){ pre=pre||{}; const row=document.createElement('div'); row.className='dm-split-row';
     row.style.cssText='display:grid;grid-template-columns:var(--document-split-columns,1fr 100px 92px 62px 30px);gap:8px;align-items:center;margin-bottom:8px';
     const field=(label, control)=>'<div class="document-split-field"><span style="display:var(--document-split-label-display,none)">'+label+'</span>'+control+'</div>';
-    row.innerHTML=field('Konto (SKR03)', '<select class="select sl-cat" aria-label="Konto (SKR03)">'+$('dm-single').querySelector('[name="category"]').innerHTML+'</select>')
+    const accountSelect = $('dm-single').querySelector('[name="category"]');
+    row.innerHTML=field('Konto (SKR03)', '<select class="select sl-cat" aria-label="Konto (SKR03)">'+accountSelect.innerHTML+'</select>')
       +field('Betrag', '<input class="input num sl-amt" aria-label="Betrag" inputmode="decimal" placeholder="0,00">')
       +field('Steuer', '<select class="select sl-vat" aria-label="Steuer">'+$('dm-single').querySelector('[name="vat_rate"]').innerHTML+'</select>')
       +field('Privatanteil %', '<input class="input sl-priv" aria-label="Privatanteil %" inputmode="numeric" value="0">')
       +'<button type="button" class="iconbtn sl-del" title="Entfernen"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';
-    if(pre.category) row.querySelector('.sl-cat').value=pre.category;
+    row.querySelector('.sl-cat').value=pre.category ?? accountSelect.dataset.splitDefault;
     if(pre.amount!=null) row.querySelector('.sl-amt').value=pre.amount;
-    if(pre.vat_rate!=null) row.querySelector('.sl-vat').value=String(pre.vat_rate);
     row.querySelector('.sl-priv').value=(pre.private_share!=null?pre.private_share:'0');
     row.querySelector('.sl-amt').addEventListener('input',updateSplitSum);
     row.querySelector('.sl-del').onclick=()=>{ row.remove(); updateSplitSum(); };
@@ -239,7 +231,7 @@
       if(!$('dm-split-lines').children.length){
         const f=$('dm-single');
         addSplitLine({category:f.querySelector('[name="category"]').value, amount:(curGross?curGross.toFixed(2).replace('.',','):''),
-                      vat_rate:f.querySelector('[name="vat_rate"]').value, private_share:f.querySelector('[name="private_share"]').value});
+                      private_share:f.querySelector('[name="private_share"]').value});
         addSplitLine();
       }
       $('dm-split-btn').textContent='− Einzelbuchung verwenden';
@@ -269,11 +261,13 @@
         lines.push({category:row.querySelector('.sl-cat').value, amount:a,
                     vat_rate:row.querySelector('.sl-vat').value, private_share:row.querySelector('.sl-priv').value||0}); });
       if(!lines.length){ $('dm-split-sum').innerHTML='<span style="color:var(--coral-deep)">Mindestens eine Position mit Betrag angeben.</span>'; return; }
+      if(lines.some(line=>!line.category)){ docBookingError('Bitte ein SKR-Konto wählen.'); return; }
       if(lines.some(line=>!line.vat_rate)){ docBookingError('Bitte Steuer wählen.'); return; }
       const sum=lines.reduce((s,l)=>s+l.amount,0);
       if(Math.abs(sum-curGross)>=0.01){ $('dm-split-sum').innerHTML='<span style="color:var(--coral-deep);font-weight:600">Summe '+fmtEur(sum)+' ≠ Brutto '+fmtEur(curGross)+'</span>'; return; }
       $('dm-lines').value=JSON.stringify(lines);
     } else {
+      if(!form.querySelector('[name="category"]').value){ docBookingError('Bitte ein SKR-Konto wählen.'); return; }
       if(!form.querySelector('[name="vat_rate"]').value){ docBookingError('Bitte Steuer wählen.'); return; }
       $('dm-lines').value='';
     }

@@ -488,6 +488,18 @@ class _ExpenseVatRequired(ValueError):
         super().__init__("Bitte Steuer wählen.")
 
 
+class _ExpenseAccountRequired(ValueError):
+    def __init__(self):
+        super().__init__("Bitte ein SKR-Konto wählen.")
+
+
+def _validate_replacement_expense_accounts(learned_account, categories):
+    if learned_account:
+        available = set(core.expense_accounts(core.load_config()))
+        if learned_account not in available and any(category not in available for category in categories):
+            raise _ExpenseAccountRequired()
+
+
 def _expense_vat_rate(value):
     try:
         rate = int(str(value))
@@ -972,15 +984,25 @@ def zahlungen_link(tid):
 @app.route("/zahlungen/tx/<int:tid>/expense", methods=["POST"])
 def zahlungen_expense(tid):
     f = request.form
+    conn = core.db()
     try:
         rate = _expense_vat_rate(f.get("vat_rate"))
-        core.create_expense_from_tx(core.db(), tid, f.get("category", "Sonstiges"),
+        _validate_payment_expense_accounts(conn, tid, [f.get("category")])
+        core.create_expense_from_tx(conn, tid, f.get("category", "Sonstiges"),
                                     rate, f.get("description") or None)
-    except _ExpenseVatRequired as exc:
+    except (_ExpenseVatRequired, _ExpenseAccountRequired) as exc:
         flash(str(exc), "error")
     else:
         flash("Als Betriebsausgabe erfasst.", "ok")
     return redirect(url_for("zahlungen", filter=f.get("back", "all")))
+
+
+def _validate_payment_expense_accounts(conn, tid, categories):
+    tx = core.get_transaction(conn, tid)
+    if tx and tx["category"] == "offen":
+        rule = core.suggestion_for(core.get_rules_map(conn), tx["description"])
+        if rule and rule["action"] == "expense":
+            _validate_replacement_expense_accounts(rule["category"], categories)
 
 
 @app.route("/zahlungen/tx/<int:tid>/category", methods=["POST"])
@@ -1000,6 +1022,7 @@ def zahlungen_set(tid):
     try:
         if action == "expense":
             rate = _expense_vat_rate(f.get("vat_rate"))
+            _validate_payment_expense_accounts(conn, tid, [f.get("category")])
             core.reset_tx(conn, tid)   # bestehende Zuordnung lösen -> Um-/Neubuchen
             core.create_expense_from_tx(conn, tid, f.get("category", "Sonstiges"),
                                         rate, private_share=f.get("private_share", 0),
@@ -1039,8 +1062,14 @@ def zahlungen_split(tid):
         flash(str(_ExpenseVatRequired()), "error")
         return redirect(url_for("zahlungen"))
     if lines:
-        core.create_split_from_tx(core.db(), tid, lines)
-        flash(f"Zahlung in {len(lines)} Positionen gesplittet.", "ok")
+        conn = core.db()
+        try:
+            _validate_payment_expense_accounts(conn, tid, [line["category"] for line in lines])
+        except _ExpenseAccountRequired as exc:
+            flash(str(exc), "error")
+        else:
+            core.create_split_from_tx(conn, tid, lines)
+            flash(f"Zahlung in {len(lines)} Positionen gesplittet.", "ok")
     else:
         flash("Keine Split-Positionen angegeben.", "error")
     return redirect(url_for("zahlungen"))
@@ -1250,6 +1279,7 @@ def document_confirm(did):
                 # Hold the writer lock until both the expense and document status are recorded.
                 conn.execute("BEGIN IMMEDIATE")
             doc = core.get_document(conn, did)
+            rule = _vendor_rule(doc["vendor"]) if doc else None
             if hosted:
                 if not doc:
                     abort(404)
@@ -1276,11 +1306,14 @@ def document_confirm(did):
                                  (f.get("vendor", "").strip()[:120] or doc["vendor"], float(amount), doc_date, did))
                     doc = core.get_document(conn, did)
             if lines:
+                categories = [line.get("category") for line in lines]
+                _validate_replacement_expense_accounts(rule and rule.get("category"), categories)
                 for line in lines:
                     line["vat_rate"] = _expense_vat_rate(line.get("vat_rate"))
                 core.split_document(conn, did, lines, int(tx_id) if tx_id else None, commit=False)
                 msg = "Beleg auf mehrere Buchungssätze aufgeteilt und verbucht."
             else:
+                _validate_replacement_expense_accounts(rule and rule.get("category"), [f.get("category")])
                 booking = {"category": f.get("category", "Sonstiges"),
                            "vat_rate": _expense_vat_rate(f.get("vat_rate")),
                            "private_share": f.get("private_share", 0), "commit": False}
@@ -1290,7 +1323,7 @@ def document_confirm(did):
                 else:
                     core.confirm_document(conn, did, **booking)
                     msg = "Beleg als eigenständige Ausgabe verbucht (keine passende Zahlung)."
-    except _ExpenseVatRequired as exc:
+    except (_ExpenseVatRequired, _ExpenseAccountRequired) as exc:
         return _document_confirmation_error(str(exc), 400)
     except (InvalidOperation, KeyError, ValueError, TypeError):
         if not hosted:

@@ -90,6 +90,29 @@ def test_payment_split_requires_vat_for_each_used_row(client, conn, rates):
     assert "Bitte Steuer wählen." in response.get_data(as_text=True)
 
 
+@pytest.mark.parametrize("mode", ["set", "split", "expense"])
+@pytest.mark.parametrize("category", ["", "0480 - GWG"])
+def test_open_payment_with_unavailable_rule_requires_configured_account(client, conn, mode, category):
+    tid = core.create_manual_transaction(conn, date.today().isoformat(), "Computer shop", -1190)
+    core.save_rule(conn, "Computer shop", "expense", "0480 - GWG", 19)
+    path = f"/zahlungen/tx/{tid}/{mode}"
+    if mode != "split":
+        form = {"action": "expense", "category": category, "vat_rate": "0"}
+        category_field = "category"
+    else:
+        form = {"split_category": category, "split_amount": "1190", "split_vat": "0"}
+        category_field = "split_category"
+
+    response = client.post(path, data=form, follow_redirects=True)
+
+    assert not core.list_expenses(conn)
+    assert core.get_transaction(conn, tid)["category"] == "offen"
+    assert "Bitte ein SKR-Konto wählen." in response.get_data(as_text=True)
+    assert client.post(path, data=form | {category_field: "4980 - Sonstiges"}).status_code == 302
+    expense, = core.list_expenses(conn)
+    assert (expense["category"], expense["vat_rate"]) == ("4980 - Sonstiges", 0)
+
+
 @pytest.mark.parametrize("path", ["/expenses", "/zahlungen/bulk", "/zahlungen/tx/{tid}/expense"])
 def test_other_new_expense_posts_require_vat(client, conn, path):
     day = date.today().isoformat()

@@ -1,6 +1,6 @@
 # Expense account presets
 
-In **Zahlungen**, open an outgoing payment, choose **Betriebsausgabe**, select the SKR03 account and set the tax treatment from the supporting document. New payment and receipt bookings start without a tax rate unless an applicable booking or vendor rule provides one. Select a rate for every split position that has an amount. Save and reopen the booking to see its stored account and tax rate. **Kategorien** lists the same presets and the active profile's additional accounts.
+In **Zahlungen**, open an outgoing payment, choose **Betriebsausgabe**, select the SKR03 account and set the tax treatment from the supporting document. Select a rate for each new payment or receipt booking, even when a rule matches, and for every split position that has an amount. If a rule's account is unavailable in the active profile, choose an available account before booking. Save and reopen the booking to see its stored account and tax rate. **Kategorien** lists the same presets and the active profile's additional accounts.
 
 Use **4530 - Laufende Kfz-Betriebskosten** for fuel and **4595 - Fremdfahrzeugkosten (Mietwagen)** for short-term vehicle hire. For a €60 fuel receipt or €120 rental receipt showing Austrian VAT, deliberately choose zero German input VAT. A €119 fuel receipt showing 19% German VAT yields €100 net and €19 input VAT when you select 19%.
 

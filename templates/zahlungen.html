@@ -169,8 +169,9 @@
             <div style="font-size:11.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ t.skr_name or cats.get(t.category, t.category) }}</div>
           </button>
           {% else %}
+          {% set suggested_expense = t.st.action == 'expense' and not t.is_income %}
           <button class="skr-assign" onclick="openEdit(this)"
-                  data-tid="{{ t.id }}" data-action="" data-cat="" data-vat="19" data-vatkind="domestic" data-private="0" data-income="{{ '1' if t.is_income else '0' }}" data-eur="{{ '1' if t.currency == 'EUR' else '0' }}" data-title="{{ (t.description or '—')|replace('"', ' ') }} · {{ t.date|de_date }}">+ Buchungssatz zuweisen</button>
+                  data-tid="{{ t.id }}" data-action="{{ 'expense' if suggested_expense else '' }}" data-cat="{{ t.st.category if suggested_expense else '' }}" data-vat="{{ t.st.vat_rate if suggested_expense else '' }}" data-vatkind="{{ t.st.vat_kind if suggested_expense else 'domestic' }}" data-private="{{ t.st.private_share if suggested_expense else 0 }}" data-income="{{ '1' if t.is_income else '0' }}" data-eur="{{ '1' if t.currency == 'EUR' else '0' }}" data-title="{{ (t.description or '—')|replace('"', ' ') }} · {{ t.date|de_date }}">+ Buchungssatz zuweisen</button>
           {% endif %}
         </div>
         <div style="width:120px;flex-shrink:0"><span style="display:inline-block;font-size:12px;font-weight:500;color:#3C3E49;border:1px solid var(--field-border);border-radius:8px;padding:6px 9px;background:var(--surface);white-space:nowrap">{{ t.tax }}</span></div>
@@ -190,7 +191,7 @@
                     data-tid="{{ t.id }}" data-action="{{ t.st.action }}" data-cat="{{ t.st.category }}" data-vat="{{ t.st.vat_rate }}" data-vatkind="{{ t.st.vat_kind or 'domestic' }}" data-private="{{ t.st.private_share }}" data-income="{{ '1' if t.is_income else '0' }}" data-eur="{{ '1' if t.currency == 'EUR' else '0' }}" data-title="{{ (t.description or '—')|replace('"', ' ') }} · {{ t.date|de_date }}">Bearbeiten</button>
             {% if not t.is_income %}
             <button class="btn btn--outline btn--sm" onclick="openSplit(this)"
-                    data-tid="{{ t.id }}" data-amount="{{ '%.2f'|format((t.amount_home if t.amount_home is not none else t.amount)|abs) }}">Split buchen</button>
+                    data-tid="{{ t.id }}" data-cat="{{ t.st.category if t.st.action == 'expense' else '' }}" data-amount="{{ '%.2f'|format((t.amount_home if t.amount_home is not none else t.amount)|abs) }}">Split buchen</button>
             {% endif %}
             <form id="up-{{ t.id }}" method="post" action="{{ url_for('zahlungen_upload', tid=t.id) }}" enctype="multipart/form-data" style="display:none"><input type="hidden" name="back" value="all"><input type="file" name="file" accept=".pdf,image/*" onchange="this.form.submit()"></form>
             <button class="btn btn--outline btn--sm" type="button" onclick="document.querySelector('#up-{{ t.id }} input[type=file]').click()">Beleg hochladen</button>
@@ -263,6 +264,7 @@
               <button type="button" class="bs-pill" data-v="19" data-k="rc_other" onclick="bsTax(this)">§13b Drittland</button>
               <button type="button" class="bs-pill" data-v="19" data-k="ig_erwerb" onclick="bsTax(this)">i.g. Erwerb</button>
               <button type="button" class="bs-pill" data-v="19" data-k="import" onclick="bsTax(this)">Einfuhr-USt.</button>
+              <button type="button" class="bs-pill" id="ef-tax-saved" onclick="bsTax(this)" hidden></button>
             </div>
             <p class="hint" id="ef-tax-hint" style="margin:8px 0 0;font-size:11.5px"></p>
           </div>
@@ -390,6 +392,7 @@
 {% block scripts %}
 <style>
   #ef-expense-fields[hidden], #ef-direct-income[hidden], #ef-reopen[hidden] { display:none !important; }
+  #ef-skr-no:empty { display:none; }
   #split-rows .kls:has([name=split_vat]) .kls-label { white-space:normal; overflow-wrap:anywhere; }
   .tx-item .txn{ cursor:pointer; }
   .tx-item.open .chev{ transform:rotate(180deg); color:var(--ink); }
@@ -437,6 +440,7 @@
   // ── Buchungssatz-Modal ──
   let bsSeg='expense';
   function bsSkrItems(){ return SPLIT_ACCOUNTS.map(a=>{ const i=a.indexOf(' - '); return {no:i>=0?a.slice(0,i):a, name:i>=0?a.slice(i+3):'', full:a}; }); }
+  function needsExpenseAccount(category){ return Boolean(category && !SPLIT_ACCOUNTS.includes(category)); }
   function bsAction(btn){ bsSeg=btn.dataset.a; document.querySelectorAll('.bs-seg').forEach(b=>b.classList.toggle('on', b===btn));
     updateBookingFields(); }
   function updateBookingFields(){
@@ -482,6 +486,18 @@
   function bsMarkTax(selected){ document.querySelectorAll('#ef-tax .bs-pill').forEach(b=>{
     b.classList.toggle('on', b===selected); b.setAttribute('aria-pressed', b===selected);
   }); }
+  function bsSavedTaxChoice(rate, kind){
+    const saved = document.getElementById('ef-tax-saved');
+    const choices = [...document.querySelectorAll('#ef-tax .bs-pill')]
+      .filter(pill => pill !== saved && pill.dataset.k === kind);
+    const exact = choices.find(pill => pill.dataset.v === rate);
+    saved.hidden = !rate || Boolean(exact) || choices.length === 0;
+    if(saved.hidden) return exact;
+    saved.dataset.v = rate;
+    saved.dataset.k = kind;
+    saved.textContent = kind === 'domestic' ? `${rate}% VSt.` : `${choices[0].textContent} · ${rate}%`;
+    return saved;
+  }
   function bsTax(btn){ bsMarkTax(btn);
     document.getElementById('ef-vat').value = btn.dataset.v==='19i'?'19':btn.dataset.v;
     const k = btn.dataset.k||'domestic';
@@ -512,7 +528,8 @@
     else { action='privatentnahme'; }
     document.getElementById('ef-action').value=action; return true; }
   function openEdit(el){ const d=el.dataset;
-    document.getElementById('edit-form').action = d.kind==='expense'
+    const editingExpense = d.kind === 'expense';
+    document.getElementById('edit-form').action = editingExpense
       ? '/expenses/'+d.eid+'/update' : '/zahlungen/tx/'+d.tid+'/set';
     document.getElementById('ef-txn').textContent=d.title||'';
     window._efIncome = d.income==='1';
@@ -531,19 +548,20 @@
     bsPickInv('', 'Rechnung wählen…');
     document.querySelectorAll('.bs-seg').forEach(b=>b.classList.toggle('on', b.dataset.a===bsSeg));
     updateBookingFields();
-    const full=d.cat||SPLIT_ACCOUNTS[0]||''; const i=full.indexOf(' - ');
+    const replaceAccount = !editingExpense && d.action === 'expense' && needsExpenseAccount(d.cat);
+    const full = replaceAccount ? '' : (d.cat || SPLIT_ACCOUNTS[0] || '');
+    const i=full.indexOf(' - ');
     document.getElementById('ef-category').value=full;
     document.getElementById('ef-skr-no').textContent=i>=0?full.slice(0,i):full;
-    document.getElementById('ef-skr-name').textContent=i>=0?full.slice(i+3):'';
-    const vat=d.action==='expense' ? (d.vat || '') : '';
-    const vk=vat ? (d.vatkind || 'domestic') : 'domestic';
+    document.getElementById('ef-skr-name').textContent=full ? (i>=0 ? full.slice(i+3) : '') : 'Konto wählen';
+    const savedRate = d.action === 'expense' ? (d.vat || '') : '';
+    const savedKind = d.vatkind || 'domestic';
+    const savedChoice = bsSavedTaxChoice(savedRate, savedKind);
+    const vat = editingExpense ? savedRate : '';
+    const vk = vat ? savedKind : 'domestic';
     document.getElementById('ef-vat').value=vat;
     document.getElementById('ef-vatkind').value=vk;
-    // Bei den selbst zu versteuernden Arten entscheidet die USt-Art, sonst der Satz.
-    const pill = vk!=='domestic'
-      ? document.querySelector('#ef-tax .bs-pill[data-k="'+vk+'"]')
-      : [...document.querySelectorAll('#ef-tax .bs-pill')].find(b=>b.dataset.k==='domestic' && b.dataset.v===vat && b.dataset.v!=='19i');
-    bsMarkTax(pill);
+    bsMarkTax(vat ? savedChoice : null);
     document.getElementById('ef-tax-hint').textContent = vat ? (VK_HINT[vk] || '') : 'Bitte Steuer wählen.';
     document.getElementById('ef-private').value=d.private||'0';
     document.getElementById('ef-skr-panel').hidden=true; document.getElementById('ef-inv-panel').hidden=true;
@@ -559,20 +577,28 @@
       +'<input class="input num" aria-label="Betrag" name="split_amount" placeholder="0,00" style="width:110px" oninput="splitSum()">'
       +'<select class="select" aria-label="Steuer" name="split_vat" style="width:120px"><option value="">Steuer wählen</option><option value="19">19%</option><option value="7">7%</option><option value="0">0%</option></select>'
       +'<button class="iconbtn" type="button" aria-label="Position entfernen" onclick="this.parentElement.remove();splitSum()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>';
-    d.querySelector('select').replaceChildren(...SPLIT_ACCOUNTS.map(account => new Option(account, account)));
+    const accounts = SPLIT_ACCOUNTS.map(account => new Option(account, account));
+    if(document.getElementById('split-form').dataset.needsAccount === 'true') accounts.unshift(new Option('Konto wählen', ''));
+    d.querySelector('select').replaceChildren(...accounts);
     document.getElementById('split-rows').appendChild(d);
     if(window.klarEnhanceSelects) klarEnhanceSelects(d);
   }
   function splitSum(){ let s=0; document.querySelectorAll('#split-rows input[name=split_amount]').forEach(i=>{ s+=parseFloat((i.value||'0').replace(',','.'))||0; });
     document.getElementById('split-sum').textContent = s.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' €'; }
   function splitSubmit(form){
-    const missingVat = [...form.querySelectorAll('.split-row')].some(row =>
-      row.querySelector('[name=split_amount]').value.trim() && !row.querySelector('[name=split_vat]').value);
-    if(missingVat) klarAlert('Bitte Steuer wählen.');
-    return !missingVat;
+    const lines = [...form.querySelectorAll('.split-row')].filter(row => row.querySelector('[name=split_amount]').value.trim());
+    if(lines.some(row => !row.querySelector('[name=split_category]').value)){
+      klarAlert('Bitte ein SKR-Konto wählen.'); return false;
+    }
+    if(lines.some(row => !row.querySelector('[name=split_vat]').value)){
+      klarAlert('Bitte Steuer wählen.'); return false;
+    }
+    return true;
   }
   function openSplit(el){
-    document.getElementById('split-form').action='/zahlungen/tx/'+el.dataset.tid+'/split';
+    const form=document.getElementById('split-form');
+    form.action='/zahlungen/tx/'+el.dataset.tid+'/split';
+    form.dataset.needsAccount=needsExpenseAccount(el.dataset.cat);
     document.getElementById('split-total').textContent=el.dataset.amount+' €';
     document.getElementById('split-rows').innerHTML=''; addSplitRow(); addSplitRow(); splitSum();
     openModal('split-modal');

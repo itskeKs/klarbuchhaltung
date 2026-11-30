@@ -263,6 +263,70 @@ def test_hosted_vehicle_expense_uses_selected_vat_on_save_and_reopen(
     assert core.vat_data(conn, cfg, today.year, quarter)["vorsteuer"] == vat
 
 
+@pytest.mark.parametrize("learned_rate, account_available", [(19, True), (0, True), (16, True), (19, False)])
+def test_hosted_open_payment_requires_own_vat_choice_even_with_matching_rule(
+    sandbox, monkeypatch, conn, learned_rate, account_available,
+):
+    from decimal import Decimal
+
+    import core
+
+    today = date.today()
+    payment_date = today.isoformat()
+    account = "4980 - Sonstiges"
+    learned_account = account if account_available else "0480 - GWG"
+    previous_id = core.create_manual_transaction(conn, payment_date, "Fixture Fuel", -119)
+    core.create_expense_from_tx(conn, previous_id, learned_account, learned_rate)
+    prior = dict(core.list_expenses(conn)[0])
+    payment_id = core.create_manual_transaction(conn, payment_date, "Fixture Fuel", -60)
+    probe = """<iframe src="/zahlungen" width="360" height="740"></iframe><pre></pre><script>
+        const frame = document.querySelector('iframe');
+        frame.onload = () => {
+          const doc = frame.contentDocument;
+          const form = doc.querySelector('#edit-form');
+          const detail = doc.querySelector('.tx-detail button[onclick="openEditFromDetail(this)"][data-tid="%d"]');
+          const assign = detail.closest('.tx-item').querySelector('.skr-assign');
+          const report = (...values) => document.querySelector('pre').textContent = JSON.stringify(values);
+          const attempts = [assign, detail].map(trigger => {
+            trigger.click();
+            let error;
+            frame.contentWindow.klarAlert = msg => { error = msg; };
+            const blocked = !form.dispatchEvent(new Event('submit', {cancelable:true}));
+            const rate = doc.querySelector('#ef-vat').value;
+            const selected = doc.querySelector('#ef-tax [aria-pressed="true"]')?.textContent ?? null;
+            return [doc.querySelector('#ef-category').value, rate, selected, blocked, error];
+          });
+          const available = Boolean(doc.querySelector('#ef-tax button[data-v="%d"]:not([hidden])'));
+          let splitAccounts = null;
+          if (!%s) {
+            detail.closest('.tx-detail').querySelector('button[onclick="openSplit(this)"]').click();
+            splitAccounts = [...doc.querySelectorAll('#split-rows [name=split_category]')].map(select => select.value);
+            doc.querySelector('#split-modal .modal__head button').click();
+            detail.click();
+            doc.querySelector('#ef-skr-trigger').click();
+            const choices = [...doc.querySelectorAll('#ef-skr-list .bs-opt')];
+            if (choices.some(option => option.dataset.full === '0480 - GWG')) { report('unavailable account offered'); return; }
+            choices.find(option => option.dataset.full === '4980 - Sonstiges').click();
+          }
+          doc.querySelector('#ef-tax [data-v="0"]').click();
+          frame.onload = () => report(attempts, available, splitAccounts);
+          form.querySelector('button[type=submit]').click();
+        };
+    </script>""" % (payment_id, learned_rate, json.dumps(account_available))
+    assert hosted_layout_probe(sandbox, monkeypatch, probe) == [
+        [[account, "", None, True, "Bitte Steuer wählen."] if account_available
+          else ["", "", None, True, "Bitte ein SKR-Konto wählen."]] * 2,
+        True, None if account_available else ["", ""],
+    ]
+    earlier, expense = core.list_expenses(conn)
+    assert dict(earlier) == prior
+    assert core.get_transaction(conn, payment_id)["expense_id"] == expense["id"]
+    assert (expense["category"], expense["net"], expense["vat_rate"], expense["vat"]) == (account, 60, 0, 0)
+    cfg = core.load_config()
+    quarter = (today.month - 1) // 3 + 1
+    assert core.vat_data(conn, cfg, today.year, quarter)["vorsteuer"] == Decimal(str(prior["vat"]))
+
+
 @pytest.fixture
 def shipped_example_expense_catalog(sandbox):
     import core
@@ -324,17 +388,25 @@ def test_hosted_rent_preserves_selected_account_and_vat(sandbox, monkeypatch, co
 
 
 @pytest.mark.usefixtures("shipped_example_expense_catalog")
-def test_hosted_receipt_keeps_learned_category_from_shipped_catalog(sandbox, monkeypatch, conn):
+@pytest.mark.parametrize("learned_rate, rate_label, account_available", [
+    (0, "ohne USt./VSt.", False), (16, "16% VSt.", True),
+])
+def test_hosted_receipt_keeps_learned_category_but_requires_vat_choice(
+    sandbox, monkeypatch, conn, learned_rate, rate_label, account_available,
+):
     import core
     from app import app
 
-    legacy = "4945 - Fortbildungskosten"
+    legacy = "4945 - Fortbildungskosten" if account_available else "0480 - GWG"
     assert legacy not in core.expense_accounts(core.load_config())
+    if account_available:
+        core.add_custom_account(legacy)
+    new_category = legacy if account_available else "4930 - Bürobedarf"
 
     monkeypatch.setitem(app.config, "KLAR_HOSTED", True)
     prior_id = core.add_document(conn, b"Already booked", "history.txt", vendor="Training vendor")
     response = app.test_client().post(f"/documents/{prior_id}/confirm?json=1", data={
-        "category": legacy, "vat_rate": "0", "document_amount": "60", "document_date": "2026-02-01"})
+        "category": legacy, "vat_rate": str(learned_rate), "document_amount": "1190", "document_date": "2026-02-01"})
     assert response.get_json()["ok"]
     prior = dict(core.list_expenses(conn)[0])
     other_id = core.add_document(conn, b"Other vendor", "other.txt", vendor="Office vendor",
@@ -356,7 +428,10 @@ def test_hosted_receipt_keeps_learned_category_from_shipped_catalog(sandbox, mon
 
           row.querySelector('button').click();
           const rate = doc.querySelector('#dm-single select[name=vat_rate]');
-          const prefilled = [select.value, label(), rate.value];
+          const rateTrigger = rate.parentElement.querySelector('.kls-trigger');
+          const prefilled = [select.value, label(), rate.value, rateTrigger.textContent];
+          const report = (...values) => document.querySelector('pre').textContent = JSON.stringify(values);
+          if (rate.value !== '') { report(prefilled); return; }
           trigger.click();
           const listed = Boolean(option());
           if (option()) { option().click(); trigger.click(); }
@@ -367,18 +442,47 @@ def test_hosted_receipt_keeps_learned_category_from_shipped_catalog(sandbox, mon
           if (!trigger.classList.contains('open')) trigger.click();
           const leaked = Boolean(option()) || [...select.options].some(o => o.value === legacy);
           doc.querySelector('#dm-prev').click();
+          doc.querySelector('#dm-book').click();
+          const blocked = [row.dataset.status, doc.querySelector('#dm-error').textContent];
+          doc.querySelector('#dm-split-btn').click();
+          const splitFields = [...doc.querySelectorAll('.dm-split-row')]
+            .map(line => [line.querySelector('.sl-cat').value, line.querySelector('.sl-vat').value]);
+          doc.querySelector('#dm-book').click();
+          const splitBlocked = [row.dataset.status, doc.querySelector('#dm-error').textContent];
+          doc.querySelector('#dm-split-btn').click();
+          if (!select.value) {
+            trigger.click();
+            const selectedAccount = [...doc.querySelectorAll('.kls-panel:not([hidden]) .kls-opt')]
+              .find(o => o.querySelector('span').textContent === '4930 - Bürobedarf');
+            selectedAccount.click();
+          }
+          doc.querySelector('#dm-book').click();
+          const rateBlocked = [row.dataset.status, doc.querySelector('#dm-error').textContent];
+          rateTrigger.click();
+          const rateOption = [...doc.querySelectorAll('.kls-panel:not([hidden]) .kls-opt')]
+            .find(o => o.textContent === %s);
+          if (!rateOption) { report('missing learned rate choice'); return; }
+          rateOption.click();
           const observer = new MutationObserver(() => {
             if (row.dataset.status !== 'matched') return;
             observer.disconnect();
-            document.querySelector('pre').textContent = JSON.stringify([prefilled, listed, other, leaked, missingVat]);
+            report(prefilled, listed, other, leaked, missingVat, blocked, splitFields, splitBlocked, rateBlocked);
           });
           observer.observe(row, {attributes:true, attributeFilter:['data-status']});
           doc.querySelector('#dm-book').click();
         };
-    </script>"""
+    </script>""" % json.dumps(rate_label)
+    initial_category = legacy if account_available else ""
+    initial_label = legacy if account_available else "Konto wählen"
+    initial_error = "Bitte Steuer wählen." if account_available else "Bitte ein SKR-Konto wählen."
     assert hosted_layout_probe(sandbox, monkeypatch, probe) == [
-        [legacy, legacy, "0"], True, ["other.txt", "4920 - Telefon", "4920 - Telefon", ""], False,
-        "Bitte Steuer wählen."]
+        [initial_category, initial_label, "", "Steuer wählen"], account_available,
+        ["other.txt", "4920 - Telefon", "4920 - Telefon", ""], account_available,
+        "Bitte Steuer wählen.", ["to_review", initial_error],
+        [[initial_category, ""], ["4920 - Telefon" if account_available else "", ""]],
+        ["to_review", initial_error],
+        ["to_review", "Bitte Steuer wählen."],
+    ]
 
     assert core.get_document(conn, other_id)["status"] == "to_review"
     receipt = core.get_document(conn, training_id)
@@ -386,7 +490,33 @@ def test_hosted_receipt_keeps_learned_category_from_shipped_catalog(sandbox, mon
     previous, expense = core.list_expenses(conn)
     assert dict(previous) == prior
     assert (expense["id"], expense["category"], expense["vat_rate"], expense["gross"]) == (
-        receipt["expense_id"], legacy, 0, 72)
+        receipt["expense_id"], new_category, learned_rate, 72)
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_hosted_receipt_rejects_unavailable_learned_account(sandbox, monkeypatch, conn, split):
+    import core
+    from app import app
+
+    monkeypatch.setitem(app.config, "KLAR_HOSTED", True)
+    vendor = "Fixture vendor"
+    legacy = "0480 - GWG"
+    core.save_settings({"vendor_defaults": {"fixture vendor": {
+        "category": legacy, "vat_rate": 19, "private_share": 0,
+    }}})
+    did = core.add_document(conn, b"Synthetic receipt", "receipt.txt", vendor=vendor)
+    form = {"document_amount": "1190", "document_date": "2026-03-10"}
+    if split:
+        form["lines"] = json.dumps([{"category": legacy, "amount": "1190", "vat_rate": 19}])
+    else:
+        form.update(category=legacy, vat_rate="19")
+
+    response = app.test_client().post(f"/documents/{did}/confirm?json=1", data=form)
+
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "Bitte ein SKR-Konto wählen."
+    assert core.get_document(conn, did)["status"] == "to_review"
+    assert not core.list_expenses(conn)
 
 
 def test_hosted_mobile_shared_layout(sandbox, monkeypatch):

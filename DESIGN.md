@@ -79,10 +79,12 @@ reporting. See the [banking walkthrough](docs/acceptance/journeys.md).
 expense account catalog and include accounts added to the active profile. The picker
 searches by account number and label. In a standard profile, use **4530 - Laufende
 Kfz-Betriebskosten** for running vehicle costs. Reopening an expense shows its saved
-account and tax settings. For a new expense without a saved rule, leave the tax choice
-unset. Require a tax choice for each split position with an amount. Zero is an explicit
-choice. Use the account label to show any narrower booking case, such
-as **Steuersatz laut Rechnung** for utility expenses. See the
+account and tax settings. Leave the tax choice unset for every new expense, including
+one with a matching rule. Require a tax choice for each split position with an amount.
+Zero is an explicit choice. A previously selected rate can still appear as an option.
+A rule may prefill an account that remains in the catalog. If its account is unavailable,
+show **Konto wählen** and require a current account. Use the account label to show a
+narrower booking case, such as **Steuersatz laut Rechnung** for utility expenses. See the
 [expense account reference](docs/expense-account-presets.md).
 
 ## Hosted invoices and documents
@@ -91,9 +93,9 @@ Show **E-Mail vorbereiten** on outgoing invoices with a PDF. Prefill the recipie
 available, open the draft in the user's email application and offer a PDF download to attach.
 When users book an uploaded document independently, ask for its gross amount and date.
 When linked to an open outgoing payment, use that payment's amount and date.
-If a learned vendor account is outside the active catalog, preselect its saved label in
-the account picker for the current receipt. Prefill the learned vendor rate, including
-zero. A new receipt without a saved rate starts with **Steuer wählen**.
+For a new receipt, start with **Steuer wählen**, including when a vendor rule matches.
+Prefill a learned account only while it is available in the active profile. When an
+account is unavailable, show **Konto wählen** in the receipt and its split positions.
 
 On narrow cards, wrap invoice identifiers and parties while keeping amounts, status and row
 actions together. Recurring schedules keep the customer, interval, next run and amount in one
