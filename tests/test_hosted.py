@@ -526,6 +526,17 @@ def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch):
         assert post(a, path, {"document_amount": "12,00", "document_date": date.today().isoformat()},
                     token=token_a).get_json()["ok"]
 
+        # The invoice payment form also uses a control named "method".
+        payment_form = {"paid_date": date.today().isoformat(), "amount": "119",
+                        "currency": "EUR", "method": "Kasse", "create_tx": "1"}
+        assert post(a, "/invoices/1/pay", payment_form).status_code == 403
+        assert post(a, "/invoices/1/pay", payment_form | {"_klar_csrf": token_a}).location == "/invoices"
+        with sqlite3.connect(tmp_path / "tenant-a" / "data" / "bookkeeping.db") as ledger:
+            assert ledger.execute("SELECT paid_date FROM invoices WHERE id=1").fetchone() == (payment_form["paid_date"],)
+            assert ledger.execute("SELECT amount, tx_type FROM transactions WHERE invoice_id=1").fetchall() == [
+                (119, "Kasse"),
+            ]
+
         cookie = a.get_cookie("__Host-klar-auth", domain=urlsplit(SITE).netloc)
         assert post(a, "/logout", {"_klar_csrf": token_a}).location == "/login"
         a.set_cookie(cookie.key, cookie.value, domain=urlsplit(SITE).netloc)
