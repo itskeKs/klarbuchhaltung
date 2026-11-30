@@ -2,7 +2,9 @@
 
 In **Zahlungen**, open an outgoing payment, choose **Betriebsausgabe**, select the SKR03 account and set the tax treatment from the supporting document. Select a rate for each new payment or receipt booking, even when a rule matches, and for every split position that has an amount. If you switch accounts, select the tax rate again. If a rule's account is unavailable in the active profile, choose an available account before booking. Save and reopen the booking to see its stored account and tax rate. **Kategorien** lists the same presets and the active profile's additional accounts.
 
-Use **4530 - Laufende Kfz-Betriebskosten** for fuel and **4595 - Fremdfahrzeugkosten (Mietwagen)** for short-term vehicle hire. For a €60 fuel receipt or €120 rental receipt showing Austrian VAT, deliberately choose zero German input VAT. A €119 fuel receipt showing 19% German VAT yields €100 net and €19 input VAT when you select 19%.
+Use **4530 - Laufende Kfz-Betriebskosten** for fuel used by a vehicle held as a business asset and **4595 - Fremdfahrzeugkosten (Mietwagen)** for short-term vehicle hire. The examples with deductible VAT assume wholly business use and eligibility for the full German input VAT deduction. For a €119 domestic fuel purchase used exclusively for sales exempt under the small-business scheme (§ 19 UStG), select **ohne USt.** to record an expense of €119 and €0 of German input VAT. See the [Federal Ministry of Finance guidance on § 19, section 15.13(6)](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2025-03-18-sonderregelung-kleinunternehmer.pdf?__blob=publicationFile&v=2).
+
+For a €60 fuel receipt or €120 rental receipt showing Austrian VAT, deliberately choose zero German input VAT. A €119 fuel receipt showing 19% German VAT yields €100 net and €19 input VAT when you select 19%.
 
 ## Reference inventory
 
@@ -24,7 +26,7 @@ The table covers all 91 choices reported in [the SumUp inventory](https://github
 | Premises | Miete / Heizung und Klimatisierung | 4210 only for business premises rent with German VAT explicitly shown on the lease or invoice. Exempt leases remain open. Use 4230 for running heating costs. An installed air conditioning system needs an asset assessment. |
 | Premises | Gas / Strom / Wasser | All three utilities use 4240. Select the rate shown on the invoice. A €107 water bill showing 7% VAT contributes €100 net expense and €7 input VAT. |
 | Premises | Abfallgebühren / Reinigung / Instandhaltung | 4969 applies to commercial waste collection invoiced with VAT. Municipal waste charges without VAT remain open. Use 4250 for cleaning and 4260 for maintenance of business premises. |
-| Vehicles | Kfz-Betriebskosten / Mietwagen | 4530 for running costs, 4595 for short-term business vehicle hire. |
+| Vehicles | Kfz-Betriebskosten / Mietwagen | 4530 for a vehicle held as a business asset. Use 4595 for short-term business vehicle hire. Business trips in a privately held vehicle remain open. DATEV identifies their costs separately under 4590, and this picker does not calculate a mileage allowance or business-use share. See the [DATEV SKR03 chart, p. 23](https://www.datev.de/content/dam/markenassets/themen-und-produktgruppen/zielgruppen/mandant/unternehmer/branche/bau/11174%20SKR03%20BilrUg.pdf#page=23). |
 | Vehicles | Kfz-Versicherung / Kfz-Steuern | Open for accounts 4520 and 4510. |
 | Vehicles | PKW-Kauf / Kauf anderer Fahrzeuge | Open. A vehicle purchase requires an asset record and depreciation. |
 | Vehicles | Verwendung von Gegenst.19% USt. (Firmenwagen) / Fahrtkosten Wohnung-Arbeit (Firmenwagen) | Open. Private use and commuting adjustments require benefit valuation and separate tax treatment. |
