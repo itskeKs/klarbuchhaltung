@@ -3,7 +3,8 @@
   const safe = new Set(['GET', 'HEAD', 'OPTIONS']);
 
   function bindForm(form, button) {
-    const method = button?.getAttribute('formmethod') || form.method;
+    const method = button?.getAttribute('formmethod')
+      || Reflect.get(HTMLFormElement.prototype, 'method', form);
     const action = button?.getAttribute('formaction') || form.action;
     if (safe.has(method.toUpperCase()) || new URL(action, location.href).origin !== location.origin) return;
     let field = form.querySelector('input[name="_klar_csrf"]');

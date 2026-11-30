@@ -158,6 +158,33 @@ def hosted_layout_probe(sandbox, monkeypatch, probe):
     return json.loads(measurements[1])
 
 
+def test_hosted_manual_payment_submits_csrf_and_saves_cash(sandbox, monkeypatch, conn):
+    from app import app
+
+    monkeypatch.setitem(app.jinja_env.globals, "hosted_csrf", "fixture-form-token")
+    probe = """<iframe src="/zahlungen" width="360" height="740"></iframe><pre></pre><script>
+        const frame = document.querySelector('iframe');
+        frame.onload = () => {
+          const doc = frame.contentDocument;
+          doc.querySelector('button[onclick*="add-modal"]').click();
+          const form = doc.querySelector('#add-modal form');
+          form.elements.description.value = 'Manual receipt';
+          form.elements.amount.value = '17';
+          let token;
+          form.addEventListener('formdata', event => { token = event.formData.get('_klar_csrf'); });
+          frame.onload = () => {
+            const rows = frame.contentDocument.querySelectorAll('.tx-item');
+            document.querySelector('pre').textContent = JSON.stringify([token, rows.length]);
+          };
+          form.querySelector('button[type=submit]').click();
+        };
+    </script>"""
+
+    assert hosted_layout_probe(sandbox, monkeypatch, probe) == ["fixture-form-token", 1]
+    rows = conn.execute("SELECT description, amount, tx_type FROM transactions").fetchall()
+    assert [tuple(row) for row in rows] == [("Manual receipt", 17, "Kasse")]
+
+
 def test_hosted_mobile_shared_layout(sandbox, monkeypatch):
     cases = [(width, path, columns) for width in (360, 390, 1280)
              for path, columns in (("/invoices", 2), ("/zahlungen", 3), ("/", 4))]
@@ -415,6 +442,7 @@ def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch):
 
         token_a, token_b = (csrf(fetch(client, "/zahlungen")) for client in (a, b))
         assert token_a != token_b
+        assert post(a, "/zahlungen/manual", {"amount": "17"}).status_code == 403
         assert post(b, "/zahlungen/manual", {"amount": "50"}, token=token_a).status_code == 403
         assert post(a, "/profile/neu", {"name": "extra"}, token=token_a).status_code == 404
         assert post(a, "/settings", {"section": "llm"}, token=token_a).status_code == 404
@@ -480,8 +508,8 @@ def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch):
             assert ledger.execute("SELECT paid_date FROM invoices").fetchone() == (None,)
 
         assert post(a, booking_url, {"action": "einnahme_ust7"}, token=token_a).status_code == 302
-        assert post(a, "/zahlungen/manual", {"amount": "107", "description": "Fixture bank transfer"},
-                    token=token_a).location == "/zahlungen"
+        assert post(a, "/zahlungen/manual", {"amount": "107", "description": "Fixture bank transfer",
+                                            "_klar_csrf": token_a}).location == "/zahlungen"
         expected_suggestion = 'data-tid="3" data-action="einnahme_ust7" data-cat="" data-vat="7"'
         assert expected_suggestion in fetch(a, "/zahlungen").get_data(as_text=True)
 
