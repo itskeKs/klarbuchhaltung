@@ -1,7 +1,7 @@
 {
   // Landing-Page unter site/ plus ein winziger Worker, der klar.levertz.de
-  // auf klarbuchhaltung.de umleitet. Die Flask-App wird hier nicht deployt,
-  // die läuft lokal.
+  // auf klarbuchhaltung.de umleitet.
+  // The hosted Flask app uses a separate Compose stack.
   "name": "klarbuchhaltung",
   "compatibility_date": "2026-08-07",
   "main": "worker.js",

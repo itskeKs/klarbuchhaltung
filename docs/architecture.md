@@ -1,7 +1,7 @@
 # Architecture
 
 Klarbuchhaltung keeps bookkeeping data in independent SQLite ledgers. The Flask web app,
-desktop shell, CLI and tool interfaces share the same domain logic. Hosted adds a gateway
+CLI and tool interfaces share the same domain logic. The hosted stack adds a gateway
 and Enable Banking integration around two private instances of the Flask app.
 
 ## Layers and entry points
@@ -10,7 +10,7 @@ and Enable Banking integration around two private instances of the Flask app.
 | --- | --- | --- |
 | Domain and storage | [core.py](../core.py) | Profile and attachment paths, schema upgrades, bookkeeping, reports and invoice PDFs. |
 | Web | [app.py](../app.py), [templates](../templates), [static](../static) | Flask routes, Jinja views, form handling and browser presentation. |
-| Local surfaces | [desktop.py](../desktop.py), [bookkeeping.py](../bookkeeping.py), [assistant.py](../assistant.py), [mcp_server.py](../mcp_server.py), [wirex.py](../wirex.py) | pywebview shell, CLI, assistant tools, stdio MCP and local Wirex integration. |
+| Local tools | [bookkeeping.py](../bookkeeping.py), [assistant.py](../assistant.py), [mcp_server.py](../mcp_server.py), [wirex.py](../wirex.py) | CLI, assistant tools, stdio MCP and local Wirex integration. |
 | Hosted boundary | [gateway](../hosted/gateway.py), [tenant](../hosted/tenant.py), [Compose](../compose.hosted.yml) | HTTPS edge routing, login, tenant proxy authentication, endpoint permissions and per-tenant runtime. |
 | Hosted provider | [bank service](../hosted/bank_service.py), [Enable Banking client](../hosted/enable_banking.py) | Consent, bank queries, scheduling and conversion into local transactions. |
 | Public site | [site](../site), [worker.js](../worker.js) | Static marketing pages and public redirects. |
@@ -37,8 +37,8 @@ unconverted ledger entries.
 
 ## Storage and compatibility
 
-A source run defaults to the checkout for data unless `BB_HOME` is set. Installed apps use an
-OS application-data directory. Local profiles have separate configuration and data subtrees.
+A source run defaults to the checkout for data unless `BB_HOME` is set. Local profiles have
+separate configuration and data subtrees.
 Hosted fixes the tenant root and disables profile switching. Configuration, SQLite files,
 bank statements, attachments and PDFs belong to their selected data root. Document
 references should remain portable across a profile move and upgrades must still read

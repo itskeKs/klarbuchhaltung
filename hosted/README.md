@@ -4,6 +4,10 @@ This Compose stack serves two logins at one HTTPS origin. It runs a gateway and 
 
 ## Start behind an existing HTTPS proxy
 
+Run the stack on a server with Docker Compose and Python 3 for the provisioning command.
+The HTTPS reverse proxy must share the external Docker network named `buha-proxy` with
+the gateway. The proxy uses `klarbuchhaltung-gateway:8000` as its upstream.
+
 Provision once from the repository root, using a private operator terminal. The command prints two generated passwords. Deliver each password privately to its owner and keep any retained copy in your password manager.
 
 ```sh
@@ -14,7 +18,10 @@ export KLAR_SECRETS_DIR=/etc/klarbuchhaltung
 docker compose -f compose.hosted.yml up -d --build
 ```
 
-Set `KLAR_PUBLIC_ORIGIN` to the HTTPS origin your users visit. The gateway joins the existing external Docker network `buha-proxy` as `klarbuchhaltung-gateway:8000`. Forward the original `Host`, replace `X-Real-IP` with the actual client address, and allow up to 25 MiB request bodies. Route `/api/bank/callback` to the same gateway with its query string intact. Disable or redact callback access logs at the edge because they contain one-time bank authorization codes.
+Set `KLAR_PUBLIC_ORIGIN` to the HTTPS origin your users visit. Forward the original `Host`, replace `X-Real-IP` with the actual client address, and allow up to 25 MiB request bodies. Route `/api/bank/callback` to the same gateway with its query string intact. Disable or redact callback access logs at the edge because they contain one-time bank authorization codes.
+
+Open the configured origin in a browser and sign in with one of the provisioned logins.
+On the first sign-in, complete the setup for that tenant's bookkeeping.
 
 ## Deploy merges to buha.fogu.app
 

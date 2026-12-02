@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-import sys
 import tomllib
 from collections import Counter, defaultdict, namedtuple
 from datetime import date, datetime, timedelta
@@ -26,34 +25,16 @@ ROOT = Path(__file__).resolve().parent
 
 
 def _benutzer_ablage() -> Path:
-    """Wo die Buchhaltung liegt, wenn die App installiert ist.
-
-    Als gebündelte App liegt der Code schreibgeschützt in /Applications bzw.
-    Program Files, und ein Update würde danebenliegende Daten mitnehmen. Aus
-    dem Quellbaum heraus bleibt alles im Repo – so ändert sich für Entwicklung
-    und bestehende Installationen nichts. BB_HOME schlägt beides.
-    """
+    """Use the configured data directory or default to the source directory."""
     gesetzt = (os.environ.get("BB_HOME") or "").strip()
-    if gesetzt:
-        return Path(gesetzt).expanduser()
-    if not getattr(sys, "frozen", False):
-        return ROOT
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Buchhaltung"
-    if sys.platform.startswith("win"):
-        basis = os.environ.get("APPDATA")
-        return (Path(basis) if basis else Path.home() / "AppData" / "Roaming") / "Buchhaltung"
-    basis = os.environ.get("XDG_DATA_HOME")
-    return (Path(basis) if basis else Path.home() / ".local" / "share") / "buchhaltung"
+    return Path(gesetzt).expanduser() if gesetzt else ROOT
 
 
 HOME = _benutzer_ablage()
 PROFILES_DIR = HOME / "profiles"
 PROFILES_INDEX = PROFILES_DIR / "profiles.json"
 
-# Mitgelieferte Dateien liegen im Bündel, nicht in der Ablage.
-BUNDLE = Path(getattr(sys, "_MEIPASS", ROOT))
-FONT_DIR = BUNDLE / "fonts"
+FONT_DIR = ROOT / "fonts"
 
 CONFIG_PATH = HOME / "config.toml"
 DATA_DIR = HOME / "data"

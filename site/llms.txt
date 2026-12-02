@@ -1,24 +1,23 @@
 # Klarbuchhaltung
 
-> Kostenlose Buchhaltungssoftware für Freiberufler in Deutschland. Open Source
-> (MIT), läuft als Desktop-App auf Windows, macOS und Linux — ohne Konto, ohne
-> Abo und ohne Cloud-Pflicht. Deckt Rechnungen, Belege, EÜR und die
-> USt-Voranmeldung ab.
+> Quelloffene Buchhaltung für Freiberufler in Deutschland unter der MIT-Lizenz.
+> Die Web-App deckt Rechnungen, Belege, EÜR und die USt-Voranmeldung ab.
 
 Klar richtet sich an Freiberufler und kleine Einzelunternehmen mit
 Einnahmen-Überschuss-Rechnung nach § 4 Abs. 3 EStG, die auch ins Ausland
-abrechnen. Die Buchhaltung liegt als SQLite-Datei plus Beleg-PDFs auf dem
-Rechner der Nutzerin oder des Nutzers; der eingebaute Webserver hört nur auf
-127.0.0.1. Es gibt keine Bezahlversion und keine Funktionsgrenze.
+abrechnen. Du meldest dich im Browser mit den Zugangsdaten deiner Instanz an.
+Jede Buchhaltung hat eine eigene SQLite-Datenbank und einen eigenen Speicher
+für Belege und Rechnungen auf dem Server. Betreiber können Klar mit Docker
+Compose und einem HTTPS-Reverse-Proxy selbst bereitstellen.
 
 ## Funktionsumfang
 
 - Rechnungen als PDF, zweisprachig DE/EN, fortlaufende Nummer im Format JJJJ-MM-NNNN; Inland mit USt, EU-B2B mit Reverse Charge (§ 13b), Drittland nicht steuerbar, Kleinunternehmer nach § 19 UStG
-- Belegerkennung aus PDF oder Foto: Händler, Betrag, Datum und SKR03-Konto als Vorschlag, gebucht wird nach Bestätigung
+- Belegablage für PDFs und Fotos, mit Zuordnung zu Zahlungen
 - EÜR nach Zufluss- und Abflussprinzip
 - USt-Voranmeldung im ELSTER-Layout mit den Kennzahlen 81, 86, 66, 83, 21 und 45; Übertragung nach „Mein ELSTER“ erfolgt manuell durch die Nutzer, die App sendet nicht selbst
 - Zusammenfassende Meldung, USt-Jahresabschluss, BWA, Summen- und Saldenliste
-- Bankumsätze per CSV-Import (jede Bank, Duplikaterkennung per Prüfsumme) oder direkt aus einem angebundenen Nuri-/Wirex-Konto
+- Bankumsätze per CSV-Import oder Abruf gebuchter Umsätze über Enable Banking
 - Automatischer Abgleich von Zahlungseingängen mit offenen Rechnungen, gelernte Zuordnungsregeln
 - Mahnwesen, offene Posten, mitlaufende Steuerrücklage
 - Export für das Steuerbüro: Buchungssätze als CSV, Rechnungen und Belege als PDF nach Jahr und Quartal
@@ -27,18 +26,16 @@ Rechner der Nutzerin oder des Nutzers; der eingebaute Webserver hört nur auf
 
 - Keine Bilanz und keine doppelte Buchführung — reine EÜR
 - Keine Lohnbuchhaltung
-- Kein Mehrbenutzerbetrieb, kein Rechtekonzept, kein eigener Zugang fürs Steuerbüro
+- Ein Zugang je Buchhaltung, kein gemeinsames Buchen und kein eigener Zugang fürs Steuerbüro
 - Keine direkte ELSTER-Übertragung
 - Kein E-Rechnungs-Versand als XRechnung oder ZUGFeRD
 - Kein Support mit zugesagter Reaktionszeit; Hilfe über Dokumentation und öffentliches Repository
-- Pakete sind nicht signiert; der erste Start zeigt eine Warnung des Betriebssystems
-- Backup und Aufbewahrung liegen bei den Nutzern
+- Der Betreiber sichert die Buchhaltungen. Die Aufbewahrungspflichten gelten weiterhin.
 
 ## Preis
 
-Kostenlos, dauerhaft. MIT-Lizenz. Kosten entstehen nur bei freiwilliger Nutzung
-eines kostenpflichtigen KI-Zugangs für die Belegerkennung; mit einem lokalen
-Modell über Ollama oder LM Studio entfällt auch das.
+Der Quellcode steht unter der MIT-Lizenz. Kosten für den Server hängen davon ab,
+wo du Klar betreibst.
 
 ## Seiten
 
@@ -55,7 +52,9 @@ Modell über Ollama oder LM Studio entfällt auch das.
 - [Mahnung schreiben](https://klarbuchhaltung.de/ratgeber/mahnung-schreiben-vorlage)
 - [lexoffice-Alternative](https://klarbuchhaltung.de/ratgeber/lexoffice-alternative)
 - [sevDesk-Alternative](https://klarbuchhaltung.de/ratgeber/sevdesk-alternative)
-- [Quellcode und Download](https://github.com/lennardevertz/klarbuchhaltung)
+- [Anmeldung](https://buha.fogu.app/login)
+- [Anleitung zum eigenen Betrieb](https://github.com/itskeKs/klarbuchhaltung/blob/main/hosted/README.md#start-behind-an-existing-https-proxy)
+- [Quellcode](https://github.com/itskeKs/klarbuchhaltung)
 
 ## Hinweis
 
