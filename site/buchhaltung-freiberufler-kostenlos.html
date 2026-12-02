@@ -54,7 +54,7 @@
           "name": "Gibt es eine dauerhaft kostenlose Buchhaltungssoftware für Freiberufler?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Ja, aber fast ausschließlich als Open Source, die auf dem eigenen Rechner läuft — etwa Klar für die EÜR-Buchhaltung von Freiberuflern oder GnuCash für die klassische doppelte Buchführung. Bei den Cloud-Anbietern ist „kostenlos“ in der Regel eine Testphase oder ein Gratis-Tarif mit Mengenbegrenzung, der beim Wachsen kostenpflichtig wird."
+            "text": "Klar für die EÜR und GnuCash für die doppelte Buchführung stehen unter einer freien Lizenz. Wenn du Klar selbst betreibst, können Serverkosten anfallen. Bei kommerziellen Gratis-Tarifen gibt es häufig Grenzen bei der Belegzahl oder beim Funktionsumfang."
           }
         },
         {
@@ -119,7 +119,7 @@
       <a href="/ratgeber/">Ratgeber</a>
     </nav>
     <div class="spacer"></div>
-    <a href="https://github.com/lennardevertz/klarbuchhaltung" class="cta cta--dark cta--sm">Loslegen</a>
+    <a href="https://buha.fogu.app/login" class="cta cta--dark cta--sm">Anmelden</a>
   </div>
 </header>
 
@@ -136,7 +136,7 @@
 
   <div class="wrap">
     <div class="prose">
-      <p>Wer als Freiberufler nach <strong>kostenloser Buchhaltungssoftware</strong> sucht, bekommt zwei sehr verschiedene Dinge angeboten. Das eine ist Software, die niemandem Geld kostet, weil sie quelloffen ist und auf deinem Rechner läuft. Das andere ist ein Abo-Dienst, der die ersten dreißig Tage oder die ersten zehn Rechnungen verschenkt. Beides steht unter demselben Wort, endet aber verschieden.</p>
+      <p>Wer als Freiberufler nach <strong>kostenloser Buchhaltungssoftware</strong> sucht, bekommt zwei sehr verschiedene Dinge angeboten. Bei quelloffener Software entfällt die Lizenzgebühr. Je nach Betriebsmodell können Kosten für einen Server anfallen. Das andere ist ein Abo-Dienst, der die ersten dreißig Tage oder die ersten zehn Rechnungen verschenkt. Beides steht unter demselben Wort, endet aber verschieden.</p>
 
       <p>Die gute Nachricht vorweg: Für eine typische Freiberufler-Buchhaltung — <a href="/ratgeber/euer-erstellen">EÜR nach § 4 Abs. 3 EStG</a>, eine Handvoll Rechnungen im Monat, ein oder zwei Konten, keine Angestellten — brauchst du nichts zu bezahlen. Weder das Finanzamt noch die GoBD verlangen ein kostenpflichtiges oder zertifiziertes Programm. Verlangt wird, dass deine Aufzeichnungen vollständig, richtig, zeitgerecht, geordnet und unveränderbar sind. Das ist eine Anforderung an dein Verfahren, nicht an deine Rechnung beim Softwareanbieter.</p>
 
@@ -146,9 +146,9 @@
         <thead><tr><th>Modell</th><th>Was du bekommst</th><th>Wo es endet</th></tr></thead>
         <tbody>
           <tr>
-            <td>Open Source, lokal</td>
-            <td>Vollständige Software ohne Gebühr, ohne Konto, ohne Mengengrenze. Daten liegen bei dir.</td>
-            <td>Nie — aber Backup, Updates und Verantwortung liegen ebenfalls bei dir. Kein Support mit Reaktionszeit.</td>
+            <td>Open Source</td>
+            <td>Frei lizenzierte Software, die du selbst betreiben kannst.</td>
+            <td>Keine Lizenzgebühr. Kosten für Infrastruktur, Backups und Betrieb hängen davon ab, wo die Software läuft.</td>
           </tr>
           <tr>
             <td>Gratis-Tarif (Freemium)</td>
@@ -173,9 +173,9 @@
         <thead><tr><th>Option</th><th>Passt zu</th><th>Kostenlos?</th></tr></thead>
         <tbody>
           <tr>
-            <td><strong>Klar</strong> (Open Source, lokal)</td>
+            <td><strong>Klar</strong> (Open Source, im Browser)</td>
             <td>Freiberufler mit EÜR, Rechnungen im In- und Ausland, USt-Voranmeldung, Belegablage</td>
-            <td>Dauerhaft, MIT-Lizenz, keine Grenzen</td>
+            <td>MIT-Lizenz. Kosten für den Server hängen vom Betrieb ab.</td>
           </tr>
           <tr>
             <td>GnuCash (Open Source, lokal)</td>
@@ -230,20 +230,20 @@
 
       <div class="merk merk--warn"><p class="merk__titel">Vor dem Wechsel exportieren</p><p>Wenn du aus einem Abo kommst: erst exportieren und den Export prüfen, dann kündigen. Nach Vertragsende ist der Zugriff je nach Anbieter eingeschränkt oder weg — die Aufbewahrungspflicht bleibt trotzdem bei dir. Details im Leitfaden zur <a href="/ratgeber/lexoffice-alternative">lexoffice-Alternative</a> und zur <a href="/ratgeber/sevdesk-alternative">sevDesk-Alternative</a>.</p></div>
 
-      <h2>Was Klar kostenlos abdeckt</h2>
+      <h2>Was Klar im Browser abdeckt</h2>
 
-      <p>Klar ist eine Desktop-App für Windows, macOS und Linux, quelloffen unter MIT-Lizenz: kein Konto, kein Abo, keine Funktionsgrenze. Die Buchhaltung ist eine SQLite-Datei plus ein Ordner mit Beleg-PDFs, der eingebaute Webserver hört nur auf <strong>127.0.0.1</strong>. Enthalten sind:</p>
+      <p>Klar ist eine quelloffene Web-App unter der MIT-Lizenz. Du meldest dich mit den Zugangsdaten deiner Instanz an. Datenbank und Belege liegen getrennt je Zugang auf dem Server.</p>
 
       <ul>
         <li><strong>Rechnungen</strong> als PDF, zweisprachig DE/EN, mit fortlaufender Nummer. Der Typ folgt dem Kunden: Inland mit USt, EU-Geschäftskunde mit <a href="/ratgeber/reverse-charge-rechnung">Reverse Charge</a>, Drittland nicht steuerbar, dazu <a href="/ratgeber/kleinunternehmerregelung-rechnung">§ 19</a> für Kleinunternehmer.</li>
         <li><strong>EÜR</strong> nach Zufluss- und Abflussprinzip, <strong>USt-Voranmeldung</strong> im ELSTER-Layout mit den Kennzahlen 81, 86, 66, 83, 21 und 45, Zusammenfassende Meldung, BWA und Summen- und Saldenliste.</li>
-        <li><strong>Bankumsätze</strong> per CSV-Import — auch die ganze Historie, Duplikate erkennt die App per Prüfsumme. Zahlungseingänge werden offenen Rechnungen zugeordnet, Zuordnungen beim nächsten Mal vorgeschlagen. Optional direkt aus einem Nuri-/Wirex-Konto.</li>
-        <li><strong>Belegerkennung:</strong> PDF oder Foto hineinlegen, Händler, Betrag, Datum und ein <a href="/ratgeber/skr03-kontenrahmen">SKR03-Konto</a> kommen als Vorschlag zurück; gebucht wird nach deiner Bestätigung.</li>
+        <li><strong>Bankumsätze</strong> per CSV-Import — auch die ganze Historie, Duplikate erkennt die App per Prüfsumme. Zahlungseingänge werden offenen Rechnungen zugeordnet, Zuordnungen beim nächsten Mal vorgeschlagen. Gebuchte Umsätze lassen sich auch über Enable Banking abrufen.</li>
+        <li><strong>Belege ablegen.</strong> Lade PDFs oder Fotos hoch und buche sie direkt oder verknüpfe sie mit einer Zahlung.</li>
         <li><strong><a href="/ratgeber/mahnung-schreiben-vorlage">Mahnwesen</a></strong>, offene Posten und eine <a href="/ratgeber/steuer-ruecklage-freiberufler">Steuerrücklage</a>, die mitläuft.</li>
         <li><strong>Übergabe ans Steuerbüro:</strong> Buchungssätze als CSV, Rechnungen und Belege als PDF nach Jahr und Quartal sortiert.</li>
       </ul>
 
-      <p>Ebenso klar ist, was fehlt: keine Bilanz und keine doppelte Buchführung, keine Lohnbuchhaltung, kein Mehrbenutzerbetrieb und kein Zugang fürs Steuerbüro, keine direkte ELSTER-Übertragung (die Kennzahlen überträgst du selbst), kein E-Rechnungs-Versand als XRechnung oder ZUGFeRD, und kein Support mit zugesagter Reaktionszeit — Hilfe gibt es über Dokumentation und das öffentliche Repository. Die Pakete sind nicht signiert, der erste Start quittiert das mit einer Warnung des Betriebssystems.</p>
+      <p>Ebenso klar ist, was fehlt: keine Bilanz und keine doppelte Buchführung, keine Lohnbuchhaltung, kein Mehrbenutzerbetrieb und kein Zugang fürs Steuerbüro, keine direkte ELSTER-Übertragung (die Kennzahlen überträgst du selbst), kein E-Rechnungs-Versand als XRechnung oder ZUGFeRD, und kein Support mit zugesagter Reaktionszeit — Hilfe gibt es über Dokumentation und das öffentliche Repository.</p>
 
       <h2>Wann sich Bezahlen lohnt</h2>
 
@@ -254,7 +254,7 @@
       <h2>Häufige Fragen</h2>
 
       <h3>Gibt es eine dauerhaft kostenlose Buchhaltungssoftware für Freiberufler?</h3>
-      <p>Ja, aber fast ausschließlich als Open Source, die auf dem eigenen Rechner läuft — etwa Klar für die EÜR-Buchhaltung oder GnuCash für die klassische doppelte Buchführung. Bei Cloud-Anbietern ist „kostenlos“ meist eine Testphase oder ein gedeckelter Gratis-Tarif.</p>
+      <p>Klar für die EÜR und GnuCash für die doppelte Buchführung stehen unter einer freien Lizenz. Wenn du Klar selbst betreibst, können Serverkosten anfallen. Bei kommerziellen Gratis-Tarifen gibt es häufig Grenzen bei der Belegzahl oder beim Funktionsumfang.</p>
 
       <h3>Darf ich meine Buchhaltung als Freiberufler mit Excel machen?</h3>
       <p>Bei einer EÜR ist eine Tabelle grundsätzlich zulässig, solange die Aufzeichnungen vollständig, richtig, zeitgerecht, geordnet und unveränderbar sind. Die Unveränderbarkeit ist der Schwachpunkt: Eine gewöhnliche Tabellendatei lässt sich nachträglich ändern, ohne dass es sichtbar wird.</p>
@@ -270,9 +270,9 @@
     </div>
 
     <section class="artikel__cta">
-      <h2>Kostenlos heißt hier kostenlos</h2>
-      <p>Kein Konto, kein Abo, keine Beleggrenze. Herunterladen, den CSV-Export deiner Bank einwerfen und sehen, ob der Zuschnitt passt.</p>
-      <a href="https://github.com/lennardevertz/klarbuchhaltung" class="cta cta--light">Klar kostenlos starten</a>
+      <h2>Klar im Browser öffnen</h2>
+      <p>Melde dich mit deinen bestehenden Zugangsdaten an. Danach kannst du deine Buchhaltung einrichten und Umsätze importieren.</p>
+      <a href="https://buha.fogu.app/login" class="cta cta--light">Zur Anmeldung</a>
     </section>
 
     <nav class="weiter">
@@ -280,7 +280,7 @@
       <div class="weiter__liste">
       <a class="weiter__karte" href="/ratgeber/euer-erstellen"><span>EÜR erstellen: Schritt für Schritt</span></a>
       <a class="weiter__karte" href="/ratgeber/ust-voranmeldung-kennzahlen"><span>USt-Voranmeldung: welche Kennzahl wohin</span></a>
-      <a class="weiter__karte" href="/ratgeber/lexoffice-alternative"><span>lexoffice-Alternative: lokal statt Abo</span></a>
+      <a class="weiter__karte" href="/ratgeber/lexoffice-alternative"><span>lexoffice-Alternative zum Selbsthosten</span></a>
       </div>
     </nav>
   </div>

@@ -9,7 +9,7 @@ globs:
 alwaysApply: false
 ---
 
-Keep persistence, report arithmetic and booking rules in `core.py`. Web, desktop, CLI,
+Keep persistence, report arithmetic and booking rules in `core.py`. Web, CLI,
 chat and MCP callers should use the same rules. Change the domain and storage first,
 then update callers and documentation that depend on the changed behavior.
 

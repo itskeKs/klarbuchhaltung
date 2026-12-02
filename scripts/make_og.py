@@ -1,6 +1,6 @@
-"""Erzeugt site/og.png (1200x630) fuer Social-Previews.
+"""Generate site/og.png (1200x630) for social previews.
 
-Aufruf: python3 packaging/make_og.py
+Run with Pillow installed: python3 scripts/make_og.py
 """
 
 from pathlib import Path
@@ -28,7 +28,7 @@ for y in range(0, H, 24):
 
 PAD = 78
 
-# Bildmarke: dunkles Squircle mit drei Balken (wie site/favicon + App-Icon)
+# Dark squircle and three bars shared with the public site's favicon.
 S = 76
 mx, my = PAD, PAD
 d.rounded_rectangle([mx, my, mx + S, my + S], radius=19, fill=INK)
@@ -51,7 +51,7 @@ f_h1 = ImageFont.truetype(BOLD, 68)
 f_sub = ImageFont.truetype(REG, 31)
 
 y = 250
-for line in ["Buchhaltung für", "Freiberufler — kostenlos."]:
+for line in ["Buchhaltung für", "Freiberufler im Browser."]:
     d.text((PAD, y), line, font=f_h1, fill=INK)
     y += 84
 
@@ -62,7 +62,7 @@ d.text(
     font=f_sub,
     fill=INK2,
 )
-d.text((PAD, y + 44), "Open Source, ohne Abo, läuft auf deinem Rechner.", font=f_sub, fill=INK2)
+d.text((PAD, y + 44), "Open Source. Auf deinem Server betreibbar.", font=f_sub, fill=INK2)
 
 # Akzentbalken unten
 d.rectangle([0, H - 10, W, H], fill=GREEN)

@@ -89,7 +89,7 @@
       <a href="/ratgeber/">Ratgeber</a>
     </nav>
     <div class="spacer"></div>
-    <a href="https://github.com/lennardevertz/klarbuchhaltung" class="cta cta--dark cta--sm">Loslegen</a>
+    <a href="https://buha.fogu.app/login" class="cta cta--dark cta--sm">Anmelden</a>
   </div>
 </header>
 
@@ -160,23 +160,17 @@
 
       <h2>Wie sich Klar hier einordnet</h2>
 
-      <p>Klar ist genau dieses lokale Modell: eine App, die auf deinem Rechner startet, mit einer SQLite-Datei und einem Belegordner darunter. Es gibt kein Konto und keinen Server im Netz — der interne Webserver hört ausschließlich auf die lokale Adresse 127.0.0.1 und ist von außen nicht erreichbar. Mehrere Buchhaltungen lassen sich als getrennte Profile führen, die nichts miteinander teilen.</p>
+      <p>Klar ist eine Web-App, die du auf einem eigenen Server betreiben kannst. Du meldest dich im Browser an. Jeder Zugang hat eine eigene SQLite-Datenbank und einen eigenen Belegspeicher auf der Instanz. Wer den Server betreibt, kümmert sich um den Zugriff und die Sicherungen.</p>
 
-      <p>Funktional deckt es das ab, was Freiberufler in der Regelbesteuerung brauchen: Rechnungen als PDF mit fortlaufender Nummer, Ausgaben mit SKR03-Konten und Privatanteil, EÜR nach dem Zufluss-/Abflussprinzip und die USt-Voranmeldung mit den ELSTER-Kennziffern 81, 86, 66, 83, 21 und 45, dazu die Zusammenfassende Meldung und einen DATEV-/CSV-Export fürs Steuerbüro. Der Bankabgleich läuft über den CSV-Export deiner Bank; Duplikate erkennt die App per Prüfsumme, Zuordnungen merkt sie sich je Beschreibung und schlägt sie beim nächsten Mal vor. Ein Nuri-/Wirex-Konto lässt sich optional direkt anbinden, die Anmeldung läuft per Passkey und das Sitzungs-Token nur im Arbeitsspeicher. Über einen MCP-Server stehen dieselben Werkzeuge auch Entwicklungsumgebungen wie Claude Code, Codex oder Cursor zur Verfügung.</p>
-
-      <p>Die Belegerkennung gehört zum eingebauten Chat: Du lädst ein PDF hoch, das Modell schlägt Anbieter, Betrag, Datum und ein SKR03-Konto vor, gebucht wird erst nach deiner Bestätigung. Und hier liegt die eine Stelle, an der die Zusage „nichts verlässt den Rechner“ davon abhängt, was du einstellst.</p>
-
-      <div class="merk merk--warn"><p class="merk__titel">Die Grenze beim Chat</p><p>Der Chat spricht mit dem KI-Anbieter, den du selbst einträgst. Mit einem lokalen Modell über Ollama oder LM Studio bleibt alles auf dem Rechner. Trägst du einen Cloud-Anbieter ein, gehen die Inhalte, die du dem Chat gibst — Belege, Beträge, Kundennamen —, an dessen Schnittstelle. Ohne eingetragenen Zugang bleibt der Chat aus, alles andere funktioniert unverändert.</p></div>
-
-      <p>Für Berufsgeheimnisträger heißt das konkret: entweder ein lokales Modell verwenden oder den Chat auslassen und die Belege von Hand erfassen. Der Rest der Software ist davon nicht betroffen. Auch der Entwickler-Modus, der dem Modell Shell- und Dateizugriff gibt, gehört bei fremden Belegen ausgeschaltet — ein präpariertes PDF könnte darüber Anweisungen einschleusen.</p>
+      <p>Funktional deckt es das ab, was Freiberufler in der Regelbesteuerung brauchen: Rechnungen als PDF mit fortlaufender Nummer, Ausgaben mit SKR03-Konten und Privatanteil, EÜR nach dem Zufluss-/Abflussprinzip und die USt-Voranmeldung mit den ELSTER-Kennziffern 81, 86, 66, 83, 21 und 45, dazu die Zusammenfassende Meldung und einen DATEV-/CSV-Export fürs Steuerbüro. Bankumsätze importierst du aus einer CSV-Datei oder rufst sie über Enable Banking ab. Klar schlägt bei wiederkehrenden Zahlungen passende Zuordnungen vor.</p>
 
       <div class="merk merk--warn"><p class="merk__titel">Kein Steuerrat</p><p>Dieser Text ist eine Orientierung, keine Steuerberatung, und beschreibt den Stand August 2026. Was für dich gilt, klärst du mit deinem Steuerbüro.</p></div>
     </div>
 
     <section class="artikel__cta">
-      <h2>Buchhaltung ohne fremden Server</h2>
-      <p>Klar läuft lokal auf deinem Rechner: Belege, Rechnungen und EÜR bleiben in einem Ordner, den nur du siehst.</p>
-      <a href="https://github.com/lennardevertz/klarbuchhaltung" class="cta cta--light">Klar kostenlos starten</a>
+      <h2>Buchhaltung auf deinem Server</h2>
+      <p>Öffne deine Instanz im Browser. Dort findest du deine Belege, Rechnungen und EÜR nach der Anmeldung.</p>
+      <a href="https://github.com/itskeKs/klarbuchhaltung/blob/main/hosted/README.md#start-behind-an-existing-https-proxy" class="cta cta--light">Eigene Instanz einrichten</a>
     </section>
 
     <nav class="weiter">

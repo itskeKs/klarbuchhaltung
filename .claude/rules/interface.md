@@ -5,7 +5,6 @@ paths:
   - "static/**"
   - "site/**"
   - "worker.js"
-  - "desktop.py"
 ---
 
 Use the current Jinja shell, shared components and CSS tokens. Honor German copy and

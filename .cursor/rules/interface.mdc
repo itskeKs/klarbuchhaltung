@@ -5,7 +5,6 @@ globs:
   - "static/**"
   - "site/**"
   - "worker.js"
-  - "desktop.py"
 alwaysApply: false
 ---
 

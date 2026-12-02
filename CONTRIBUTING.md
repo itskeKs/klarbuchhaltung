@@ -14,17 +14,15 @@ make hooks
 make test
 ```
 
-For Linux system packages used by pywebview, follow the installation step in the
-[existing application test workflow](.github/workflows/test.yml).
-On Windows, the upstream workflow shows the equivalent direct Python commands.
-The hosted layout regression uses the installed Chrome or Chromium in headless mode.
+Install Chrome or Chromium for the hosted browser tests, which run headless at desktop
+and mobile widths.
 The Makefile uses `.venv/bin/python` when present and falls back to `python3`. To point it
 at another environment, use `make test PYTHON=/path/to/venv/bin/python`.
 
 Tests use disposable SQLite files with sample data. Hosted fixtures use a local gateway,
 two isolated tenant processes and a stub banking client. Start a local demo with `BB_HOME`
 pointing to a fresh temporary directory. Source execution without it can use the checkout
-as the data root. See the installed-app and source-run instructions in the [README](README.md).
+as the data root. See the [README](README.md) for the hosted deployment and local tool entry points.
 Keep personal data, credentials and bank statements out of the repository.
 
 ## Checks
@@ -40,8 +38,8 @@ Keep personal data, credentials and bank statements out of the repository.
 Use `.venv/bin/python -m pytest tests/test_hosted.py` for the focused hosted suite.
 The [Kit workflow](.github/workflows/tests-on-pr.yaml) runs `make lint`, `make test-agent-rules`
 and `make docs-check` on Linux.
-The [upstream matrix](.github/workflows/test.yml) also runs the application tests on macOS,
-Linux and Windows.
+The [application workflow](.github/workflows/test.yml) runs the full application suite and
+the disposable Compose deployment rehearsal on Linux.
 
 ## Agent host setup
 
