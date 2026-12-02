@@ -173,6 +173,19 @@ def test_vat_erstattung_bei_hoher_vorsteuer(conn, cfg):
     assert v["vorsteuer"] == 190 and v["zahllast"] == -190
 
 
+def test_water_expense_preset_uses_invoice_vat_rate(conn, cfg):
+    account = "4240 - Gas, Strom, Wasser (Steuersatz laut Rechnung)"
+    assert account in core.expense_accounts({})
+    payment_date = "2026-02-20"
+    payment_id = core.create_manual_transaction(conn, payment_date, "Water bill", -107)
+    core.create_expense_from_tx(conn, payment_id, account, 7)
+
+    euer = core.euer(conn, cfg, payment_date, payment_date)
+    assert euer["by_cat"] == [(account, 100)]
+    assert (euer["betriebsausgaben"], euer["vorsteuer"]) == (107, 7)
+    assert core.vat_data(conn, cfg, 2026, 1)["vorsteuer"] == 7
+
+
 # ── vat_annual ───────────────────────────────────────────────────────────
 def test_vat_annual_summiert_quartale(data, cfg):
     a = core.vat_annual(data, cfg, 2026)

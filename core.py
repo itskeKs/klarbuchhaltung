@@ -353,7 +353,9 @@ def _supply_type(v) -> str:
     return v if v in SUPPLY_TYPES else "service"
 
 
-DEFAULT_EXPENSE_ACCOUNTS = [
+# Exact lists previously written by onboarding or copied from config.example.toml.
+# Match the full order and labels so deliberately edited catalogs remain overrides.
+_SHIPPED_SETUP_EXPENSE_ACCOUNTS = [
     "4920 - Telefon", "4925 - Internet / Telekommunikation", "4930 - Bürobedarf",
     "4940 - Fachliteratur", "4945 - Fortbildungskosten / Weiterbildung",
     "4210 - Miete / Arbeitszimmer", "4250 - Büromiete",
@@ -364,6 +366,44 @@ DEFAULT_EXPENSE_ACCOUNTS = [
     "4980 - Software / SaaS / sonstiger Betriebsbedarf",
     "0480 - Geringwertige Wirtschaftsgüter (GWG)",
     "1525 - Kautionen (geleistet)", "4980 - Sonstiges",
+]
+_SHIPPED_EXAMPLE_EXPENSE_ACCOUNTS = [
+    "4920 - Telefon", "4930 - Bürobedarf", "4945 - Fortbildungskosten",
+    "4909 - Bankgebühren / Nebenkosten Geldverkehr",
+    "4980 - Software / SaaS / sonstiger Betriebsbedarf", "4980 - Sonstiges",
+]
+
+DEFAULT_EXPENSE_ACCOUNTS = [
+    "4920 - Telefon",
+    "4925 - Internet / Telekommunikation",
+    "4930 - Bürobedarf",
+    "4940 - Fachliteratur",
+    "4945 - Fortbildungskosten / Weiterbildung",
+    "4985 - Sofort abziehbare Werkzeuge und Kleingeräte",
+    "4980 - Software / SaaS / sonstiger Betriebsbedarf",
+    "4210 - Gewerbemiete mit ausgewiesener deutscher USt.",
+    "4230 - Heizung",
+    "4240 - Gas, Strom, Wasser (Steuersatz laut Rechnung)",
+    "4250 - Reinigung",
+    "4260 - Instandhaltung betrieblicher Räume",
+    "4969 - Gewerbliche Abfallentsorgung (mit USt.)",
+    "4530 - Laufende Kfz-Betriebskosten",
+    "4595 - Fremdfahrzeugkosten (Mietwagen)",
+    "4600 - Werbekosten",
+    "4640 - Abziehbare Repräsentationskosten",
+    "4660 - Reisekosten Arbeitnehmer (Inlandsreise, Rechnung mit deutscher USt.)",
+    "4710 - Verpackungsmaterial",
+    "4730 - Ausgangsfrachten",
+    "4760 - Verkaufsprovisionen",
+    "4964 - Zeitlich befristete Lizenzgebühren",
+    "4950 - Rechts- & Beratungskosten",
+    "4955 - Buchführungskosten",
+    "4957 - Abschluss- und Prüfungskosten",
+    "3200 - Wareneingang",
+    "3000 - Roh-, Hilfs- und Betriebsstoffe",
+    "3100 - Fremdleistungen",
+    "4900 - Sonstige betriebliche Aufwendungen",
+    "4980 - Sonstiges",
 ]
 
 
@@ -378,11 +418,18 @@ def is_neutral_account(category) -> bool:
     return 1000 <= int(m.group(1)) <= 2999
 
 
+def base_expense_accounts(cfg) -> list:
+    """Resolve the shared presets or the profile's deliberate catalog override."""
+    configured = (cfg.get("bookkeeping", {}) or {}).get("expense_accounts")
+    if not configured or configured in (_SHIPPED_SETUP_EXPENSE_ACCOUNTS,
+                                        _SHIPPED_EXAMPLE_EXPENSE_ACCOUNTS):
+        return list(DEFAULT_EXPENSE_ACCOUNTS)
+    return list(configured)
+
+
 def expense_accounts(cfg) -> list:
-    """Effektive Kontenliste für Dropdowns: Basis (config.toml oder Default)
-    + die im Kategorien-Reiter selbst angelegten Konten (settings.custom_accounts)."""
-    base = (cfg.get("bookkeeping", {}) or {}).get("expense_accounts") or DEFAULT_EXPENSE_ACCOUNTS
-    out = list(base)
+    """Return the effective catalog, including accounts added in Kategorien."""
+    out = base_expense_accounts(cfg)
     for a in load_settings().get("custom_accounts", []):
         if a not in out:
             out.append(a)
@@ -921,7 +968,7 @@ def write_config(business: dict, bank: dict, invoice: dict, tax: dict) -> Path:
         "[invoice]", *[f"{k} = {_toml_str(v)}" for k, v in inv.items()], "",
         "[tax]", *[f"{k} = {_toml_str(v)}" for k, v in tx.items()], "",
         "[bookkeeping]",
-        f"expense_accounts = {_toml_str(list(DEFAULT_EXPENSE_ACCOUNTS))}", "",
+        "expense_accounts = []", "",
     ]
     CONFIG_PATH.write_text("\n".join(teile), encoding="utf-8")
     return CONFIG_PATH

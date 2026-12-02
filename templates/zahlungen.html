@@ -104,7 +104,7 @@
     </div>
     {% elif t.kind != 'bank' %}
     {# ── Gebuchte Ausgabe / Rechnung (aus BHB/DATEV oder App) – editierbar, mit Beleg ── #}
-    {% set _cat = t.skr_no ~ (' - ' ~ t.skr_name if t.skr_name else '') %}
+    {% set _cat = t.category %}
     {% set _title = (t.text or '—')|replace('"', ' ') ~ ' · ' ~ t.date|de_date %}
     <div class="tx-item" data-kind="{{ 'in' if t.is_income else 'out' }}" data-uncat="0" data-text="{{ t.search }}">
       <div class="txn tx-row" onclick="txToggle(this)">
@@ -169,8 +169,9 @@
             <div style="font-size:11.5px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ t.skr_name or cats.get(t.category, t.category) }}</div>
           </button>
           {% else %}
+          {% set suggested_expense = t.st.action == 'expense' and not t.is_income %}
           <button class="skr-assign" onclick="openEdit(this)"
-                  data-tid="{{ t.id }}" data-action="" data-cat="" data-vat="19" data-vatkind="domestic" data-private="0" data-income="{{ '1' if t.is_income else '0' }}" data-eur="{{ '1' if t.currency == 'EUR' else '0' }}" data-title="{{ (t.description or '—')|replace('"', ' ') }} · {{ t.date|de_date }}">+ Buchungssatz zuweisen</button>
+                  data-tid="{{ t.id }}" data-action="{{ 'expense' if suggested_expense else '' }}" data-cat="{{ t.st.category if suggested_expense else '' }}" data-vat="{{ t.st.vat_rate if suggested_expense else '' }}" data-vatkind="{{ t.st.vat_kind if suggested_expense else 'domestic' }}" data-private="0" data-income="{{ '1' if t.is_income else '0' }}" data-eur="{{ '1' if t.currency == 'EUR' else '0' }}" data-title="{{ (t.description or '—')|replace('"', ' ') }} · {{ t.date|de_date }}">+ Buchungssatz zuweisen</button>
           {% endif %}
         </div>
         <div style="width:120px;flex-shrink:0"><span style="display:inline-block;font-size:12px;font-weight:500;color:#3C3E49;border:1px solid var(--field-border);border-radius:8px;padding:6px 9px;background:var(--surface);white-space:nowrap">{{ t.tax }}</span></div>
@@ -190,7 +191,7 @@
                     data-tid="{{ t.id }}" data-action="{{ t.st.action }}" data-cat="{{ t.st.category }}" data-vat="{{ t.st.vat_rate }}" data-vatkind="{{ t.st.vat_kind or 'domestic' }}" data-private="{{ t.st.private_share }}" data-income="{{ '1' if t.is_income else '0' }}" data-eur="{{ '1' if t.currency == 'EUR' else '0' }}" data-title="{{ (t.description or '—')|replace('"', ' ') }} · {{ t.date|de_date }}">Bearbeiten</button>
             {% if not t.is_income %}
             <button class="btn btn--outline btn--sm" onclick="openSplit(this)"
-                    data-tid="{{ t.id }}" data-amount="{{ '%.2f'|format((t.amount_home if t.amount_home is not none else t.amount)|abs) }}">Split buchen</button>
+                    data-tid="{{ t.id }}" data-cat="{{ t.st.category if t.st.action == 'expense' else '' }}" data-amount="{{ '%.2f'|format((t.amount_home if t.amount_home is not none else t.amount)|abs) }}">Split buchen</button>
             {% endif %}
             <form id="up-{{ t.id }}" method="post" action="{{ url_for('zahlungen_upload', tid=t.id) }}" enctype="multipart/form-data" style="display:none"><input type="hidden" name="back" value="all"><input type="file" name="file" accept=".pdf,image/*" onchange="this.form.submit()"></form>
             <button class="btn btn--outline btn--sm" type="button" onclick="document.querySelector('#up-{{ t.id }} input[type=file]').click()">Beleg hochladen</button>
@@ -215,8 +216,8 @@
       <input type="hidden" name="back" value="all">
       <input type="hidden" name="action" id="ef-action">
       <input type="hidden" name="category" id="ef-category">
-      <input type="hidden" name="vat_rate" id="ef-vat" value="19">
-      <input type="hidden" name="vat_kind" id="ef-vatkind" value="domestic">
+      <input type="hidden" name="vat_rate" id="ef-vat">
+      <input type="hidden" name="vat_kind" id="ef-vatkind">
       <input type="hidden" name="invoice_id" id="ef-invoiceid">
       <div style="padding:4px 24px;display:flex;flex-direction:column;gap:18px">
         {# Aktion segmented #}
@@ -233,15 +234,22 @@
         </div>
         {# SKR03 custom dropdown #}
         <div id="ef-skr-wrap" style="position:relative">
-          <label style="display:block;font-size:13px;font-weight:600;color:#3C3E49;margin-bottom:8px">SKR03-Konto</label>
-          <div class="bs-trigger" onclick="bsToggle('skr')">
+          <label id="ef-skr-label" for="ef-skr-trigger" style="display:block;font-size:13px;font-weight:600;color:#3C3E49;margin-bottom:8px">SKR03-Konto</label>
+          <button id="ef-skr-trigger" class="bs-trigger" type="button" aria-controls="ef-skr-panel" aria-expanded="false" aria-labelledby="ef-skr-label ef-skr-no ef-skr-name" onclick="bsToggle('skr')">
             <span style="display:inline-flex;align-items:center;gap:10px;min-width:0"><span class="num" id="ef-skr-no" style="font-size:12px;font-weight:600;color:var(--accent-deep);background:var(--accent-tint);padding:3px 8px;border-radius:7px;flex-shrink:0"></span><span id="ef-skr-name" style="font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span></span>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9599A8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-          </div>
+          </button>
           <div id="ef-skr-panel" class="bs-panel" hidden>
-            <div style="display:flex;align-items:center;gap:9px;padding:8px 10px 10px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#9599A8" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg><input id="ef-skr-q" oninput="bsSkrFilter()" placeholder="Konto suchen…" style="flex:1;border:none;outline:none;font:400 14px var(--font-ui);background:transparent"></div>
+            <div style="display:flex;align-items:center;gap:9px;padding:8px 10px 10px"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#9599A8" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg><input id="ef-skr-q" oninput="bsSkrFilter()" aria-label="Konto suchen" placeholder="Konto suchen…" style="flex:1;border:none;font:400 14px var(--font-ui);background:transparent"></div>
             <div id="ef-skr-list"></div>
           </div>
+          <template id="ef-skr-option">
+            <button class="bs-opt" type="button" onclick="bsPickSkr(this)">
+              <span class="num" style="font-size:12px;font-weight:600;color:var(--ink-2);width:48px;flex-shrink:0"></span>
+              <span style="font-size:14px;flex:1;min-width:0;overflow-wrap:anywhere"></span>
+              <svg class="bs-skr-check" aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-deep)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            </button>
+          </template>
         </div>
         {# Steuer + Privatanteil #}
         <div id="ef-expense-fields" style="display:grid;grid-template-columns:1.5fr 1fr;gap:18px;align-items:start">
@@ -256,6 +264,7 @@
               <button type="button" class="bs-pill" data-v="19" data-k="rc_other" onclick="bsTax(this)">§13b Drittland</button>
               <button type="button" class="bs-pill" data-v="19" data-k="ig_erwerb" onclick="bsTax(this)">i.g. Erwerb</button>
               <button type="button" class="bs-pill" data-v="19" data-k="import" onclick="bsTax(this)">Einfuhr-USt.</button>
+              <button type="button" class="bs-pill" id="ef-tax-saved" onclick="bsTax(this)" hidden></button>
             </div>
             <p class="hint" id="ef-tax-hint" style="margin:8px 0 0;font-size:11.5px"></p>
           </div>
@@ -352,7 +361,7 @@
   <div class="modal">
     <div class="modal__head"><h2>Split buchen</h2><button class="iconbtn" onclick="closeModal('split-modal')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
     <div class="modal__body">
-      <form id="split-form" method="post" class="stack">
+      <form id="split-form" method="post" class="stack" onsubmit="return splitSubmit(this)">
         <p class="muted" style="font-size:13.5px;margin:0">Betrag auf mehrere Betriebsausgaben aufteilen. Gesamt: <span class="num" id="split-total"></span></p>
         <div id="split-rows" class="stack" style="gap:10px"></div>
         <div><button type="button" class="btn btn--ghost btn--sm" onclick="addSplitRow()">+ Position</button></div>
@@ -383,6 +392,10 @@
 {% block scripts %}
 <style>
   #ef-expense-fields[hidden], #ef-direct-income[hidden], #ef-reopen[hidden] { display:none !important; }
+  #ef-skr-no:empty { display:none; }
+  #split-rows .kls:has([name=split_category]) { min-width:0; }
+  #split-rows .kls:has([name=split_vat]) { flex-shrink:0; }
+  #split-rows .kls:has([name=split_vat]) .kls-label { white-space:normal; overflow-wrap:anywhere; }
   .tx-item .txn{ cursor:pointer; }
   .tx-item.open .chev{ transform:rotate(180deg); color:var(--ink); }
   .skrbox{ width:100%; text-align:left; border:1px solid var(--field-border); border-radius:9px; padding:6px 10px; background:var(--surface); cursor:pointer; }
@@ -399,6 +412,11 @@
   .bs-opt{ display:flex; align-items:center; gap:10px; padding:9px 10px; border-radius:10px; cursor:pointer; }
   .bs-opt:hover{ background:var(--surface-2); }
   .bs-opt.on{ background:var(--accent-tint); }
+  #ef-skr-trigger, #ef-skr-list button { width:100%; font:inherit; color:inherit; text-align:left; }
+  #ef-skr-list button { background:transparent; border:0; }
+  #ef-skr-list button:hover { background:var(--surface-2); }
+  #ef-skr-list button.on { background:var(--accent-tint); }
+  .bs-opt:not(.on) .bs-skr-check { display:none; }
 </style>
 <script>
   let txFilterKind = 'all';
@@ -424,6 +442,7 @@
   // ── Buchungssatz-Modal ──
   let bsSeg='expense';
   function bsSkrItems(){ return SPLIT_ACCOUNTS.map(a=>{ const i=a.indexOf(' - '); return {no:i>=0?a.slice(0,i):a, name:i>=0?a.slice(i+3):'', full:a}; }); }
+  function needsExpenseAccount(category){ return Boolean(category && !SPLIT_ACCOUNTS.includes(category)); }
   function bsAction(btn){ bsSeg=btn.dataset.a; document.querySelectorAll('.bs-seg').forEach(b=>b.classList.toggle('on', b===btn));
     updateBookingFields(); }
   function updateBookingFields(){
@@ -438,25 +457,59 @@
     {% endif %}
   }
   function bsToggle(w){ const p=document.getElementById('ef-'+w+'-panel'); const o=document.getElementById('ef-'+(w==='skr'?'inv':'skr')+'-panel'); if(o)o.hidden=true;
-    p.hidden=!p.hidden; if(!p.hidden && w==='skr'){ const q=document.getElementById('ef-skr-q'); q.value=''; bsSkrFilter(); setTimeout(()=>q.focus(),20); } }
-  function bsSkrFilter(){ const q=(document.getElementById('ef-skr-q').value||'').toLowerCase(); const cur=document.getElementById('ef-category').value;
-    document.getElementById('ef-skr-list').innerHTML = bsSkrItems().filter(k=>!q||k.full.toLowerCase().includes(q)).map(k=>
-      '<div class="bs-opt'+(k.full===cur?' on':'')+'" onclick="bsPickSkr(this)" data-no="'+k.no+'" data-name="'+k.name+'" data-full="'+k.full.replace(/"/g,'&quot;')+'"><span class="num" style="font-size:12px;font-weight:600;color:var(--ink-2);width:48px;flex-shrink:0">'+k.no+'</span><span style="font-size:14px;flex:1;min-width:0">'+k.name+'</span>'+(k.full===cur?'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-deep)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>':'')+'</div>').join(''); }
-  function bsPickSkr(el){ document.getElementById('ef-category').value=el.dataset.full;
+    p.hidden=!p.hidden;
+    document.getElementById('ef-skr-trigger').setAttribute('aria-expanded', w==='skr' && !p.hidden);
+    if(!p.hidden && w==='skr'){ const q=document.getElementById('ef-skr-q'); q.value=''; bsSkrFilter(); setTimeout(()=>q.focus(),20); } }
+  function bsSkrFilter(){
+    const query = document.getElementById('ef-skr-q').value.toLowerCase();
+    const current = document.getElementById('ef-category').value;
+    const template = document.getElementById('ef-skr-option');
+    const options = bsSkrItems().filter(account => account.full.toLowerCase().includes(query)).map(account => {
+      const option = template.content.firstElementChild.cloneNode(true);
+      option.children[0].textContent = account.no;
+      option.children[1].textContent = account.name;
+      Object.assign(option.dataset, account);
+      option.classList.toggle('on', account.full === current);
+      return option;
+    });
+    document.getElementById('ef-skr-list').replaceChildren(...options);
+  }
+  function bsPickSkr(el){
+    const category = document.getElementById('ef-category');
+    if(category.value !== el.dataset.full) bsSetTax('', '', null);
+    category.value=el.dataset.full;
     document.getElementById('ef-skr-no').textContent=el.dataset.no; document.getElementById('ef-skr-name').textContent=el.dataset.name;
     document.getElementById('ef-skr-panel').hidden=true;
-    const no=parseInt(el.dataset.no,10);               // Bestands-/Privatkonto (1000–2999) -> ohne USt
-    if(no>=1000 && no<=2999){ const pill=document.querySelector('#ef-tax .bs-pill[data-v="0"]'); if(pill) bsTax(pill); } }
+    const trigger = document.getElementById('ef-skr-trigger');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.focus(); }
   const VK_HINT = {
     domestic:'', rc_eu:'Kz 46/47 – Steuer selbst berechnet, zugleich Vorsteuer (Kz 67).',
     rc_other:'Kz 84/85 – Drittland oder Bauleistung; zugleich Vorsteuer (Kz 67).',
     ig_erwerb:'Kz 89/93 – Erwerb von Waren aus der EU; Vorsteuer in Kz 61.',
     import:'Kz 62 – am Zoll entrichtete Einfuhrumsatzsteuer.'};
-  function bsTax(btn){ document.querySelectorAll('#ef-tax .bs-pill').forEach(b=>b.classList.toggle('on', b===btn));
-    document.getElementById('ef-vat').value = btn.dataset.v==='19i'?'19':btn.dataset.v;
-    const k = btn.dataset.k||'domestic';
-    document.getElementById('ef-vatkind').value = k;
-    document.getElementById('ef-tax-hint').textContent = VK_HINT[k]||''; }
+  function bsMarkTax(selected){ document.querySelectorAll('#ef-tax .bs-pill').forEach(b=>{
+    b.classList.toggle('on', b===selected); b.setAttribute('aria-pressed', b===selected);
+  }); }
+  function bsSavedTaxChoice(rate, kind){
+    const saved = document.getElementById('ef-tax-saved');
+    const choices = [...document.querySelectorAll('#ef-tax .bs-pill')]
+      .filter(pill => pill !== saved && pill.dataset.k === kind);
+    const exact = choices.find(pill => pill.dataset.v === rate);
+    saved.hidden = !rate || Boolean(exact) || choices.length === 0;
+    if(saved.hidden) return exact;
+    saved.dataset.v = rate;
+    saved.dataset.k = kind;
+    saved.textContent = kind === 'domestic' ? `${rate}% VSt.` : `${choices[0].textContent} · ${rate}%`;
+    return saved;
+  }
+  function bsSetTax(rate, kind, pill){
+    bsMarkTax(pill);
+    document.getElementById('ef-vat').value = rate;
+    document.getElementById('ef-vatkind').value = kind;
+    document.getElementById('ef-tax-hint').textContent = rate ? (VK_HINT[kind] || '') : 'Bitte Steuer wählen.';
+  }
+  function bsTax(btn){ bsSetTax(btn.dataset.v==='19i'?'19':btn.dataset.v, btn.dataset.k||'domestic', btn); }
   function bsPickInv(id,label){ document.getElementById('ef-invoiceid').value=id; const l=document.getElementById('ef-inv-label');
     l.textContent=label; l.style.color=id?'var(--ink)':'var(--ink-3)'; document.getElementById('ef-inv-panel').hidden=true;
     updateBookingFields(); }
@@ -467,7 +520,11 @@
   }
   {% endif %}
   function bsSubmit(){ let action;
-    if(bsSeg==='expense'){ action='expense'; if(!document.getElementById('ef-category').value){ klarAlert('Bitte ein SKR-Konto wählen.'); return false; } }
+    if(bsSeg==='expense'){
+      action='expense';
+      if(!document.getElementById('ef-category').value){ klarAlert('Bitte ein SKR-Konto wählen.'); return false; }
+      if(!document.getElementById('ef-vat').value){ klarAlert('Bitte Steuer wählen.'); return false; }
+    }
     else if(bsSeg==='income'){
       action = document.getElementById('ef-invoiceid').value ? 'invoice' : 'einnahme_sonstige';
       {% if direct_income %}
@@ -478,7 +535,8 @@
     else { action='privatentnahme'; }
     document.getElementById('ef-action').value=action; return true; }
   function openEdit(el){ const d=el.dataset;
-    document.getElementById('edit-form').action = d.kind==='expense'
+    const editingExpense = d.kind === 'expense';
+    document.getElementById('edit-form').action = editingExpense
       ? '/expenses/'+d.eid+'/update' : '/zahlungen/tx/'+d.tid+'/set';
     document.getElementById('ef-txn').textContent=d.title||'';
     window._efIncome = d.income==='1';
@@ -497,40 +555,55 @@
     bsPickInv('', 'Rechnung wählen…');
     document.querySelectorAll('.bs-seg').forEach(b=>b.classList.toggle('on', b.dataset.a===bsSeg));
     updateBookingFields();
-    const full=d.cat||SPLIT_ACCOUNTS[0]||''; const i=full.indexOf(' - ');
+    const replaceAccount = !editingExpense && d.action === 'expense' && needsExpenseAccount(d.cat);
+    const full = replaceAccount ? '' : (d.cat || SPLIT_ACCOUNTS[0] || '');
+    const i=full.indexOf(' - ');
     document.getElementById('ef-category').value=full;
     document.getElementById('ef-skr-no').textContent=i>=0?full.slice(0,i):full;
-    document.getElementById('ef-skr-name').textContent=i>=0?full.slice(i+3):'';
-    const vat=d.vat||'19', vk=d.vatkind||'domestic';
-    document.getElementById('ef-vat').value=vat;
-    document.getElementById('ef-vatkind').value=vk;
-    // Bei den selbst zu versteuernden Arten entscheidet die USt-Art, sonst der Satz.
-    const pill = vk!=='domestic'
-      ? document.querySelector('#ef-tax .bs-pill[data-k="'+vk+'"]')
-      : [...document.querySelectorAll('#ef-tax .bs-pill')].find(b=>b.dataset.k==='domestic' && b.dataset.v===vat && b.dataset.v!=='19i');
-    document.querySelectorAll('#ef-tax .bs-pill').forEach(b=>b.classList.toggle('on', b===pill));
-    document.getElementById('ef-tax-hint').textContent = VK_HINT[vk]||'';
+    document.getElementById('ef-skr-name').textContent=full ? (i>=0 ? full.slice(i+3) : '') : 'Konto wählen';
+    const savedRate = d.action === 'expense' ? (d.vat || '') : '';
+    const savedKind = d.vatkind || 'domestic';
+    const savedChoice = bsSavedTaxChoice(savedRate, savedKind);
+    const vat = editingExpense ? savedRate : '';
+    bsSetTax(vat, vat ? savedKind : '', vat ? savedChoice : null);
     document.getElementById('ef-private').value=d.private||'0';
     document.getElementById('ef-skr-panel').hidden=true; document.getElementById('ef-inv-panel').hidden=true;
+    document.getElementById('ef-skr-trigger').setAttribute('aria-expanded', 'false');
     openModal('edit-modal');
   }
   function openEditFromDetail(el){ openEdit(el); }
   // ── Split ──
-  const SPLIT_ACCOUNTS = [{% for a in expense_accounts %}"{{ a }}"{{ ',' if not loop.last }}{% endfor %}];
-  function splitOptions(){ return SPLIT_ACCOUNTS.map(a=>'<option value="'+a+'">'+a+'</option>').join(''); }
+  const SPLIT_ACCOUNTS = {{ expense_accounts | tojson }};
   function addSplitRow(){
     const d=document.createElement('div'); d.className='row split-row'; d.style.gap='8px';
-    d.innerHTML='<select class="select" aria-label="Konto (SKR03)" name="split_category" style="flex:2">'+splitOptions()+'</select>'
+    d.innerHTML='<select class="select" aria-label="Konto (SKR03)" name="split_category" style="flex:2"></select>'
       +'<input class="input num" aria-label="Betrag" name="split_amount" placeholder="0,00" style="width:110px" oninput="splitSum()">'
-      +'<select class="select" aria-label="Steuer" name="split_vat" style="width:96px"><option value="19">19%</option><option value="7">7%</option><option value="0">0%</option></select>'
+      +'<select class="select" aria-label="Steuer" name="split_vat" style="width:120px"><option value="">Steuer wählen</option><option value="19">19%</option><option value="7">7%</option><option value="0">0%</option></select>'
       +'<button class="iconbtn" type="button" aria-label="Position entfernen" onclick="this.parentElement.remove();splitSum()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>';
+    const accounts = SPLIT_ACCOUNTS.map(account => new Option(account, account));
+    if(document.getElementById('split-form').dataset.needsAccount === 'true') accounts.unshift(new Option('Konto wählen', ''));
+    const account = d.querySelector('[name=split_category]');
+    account.replaceChildren(...accounts);
+    klarClearVatAfterAccountChange(account, d.querySelector('[name=split_vat]'));
     document.getElementById('split-rows').appendChild(d);
     if(window.klarEnhanceSelects) klarEnhanceSelects(d);
   }
   function splitSum(){ let s=0; document.querySelectorAll('#split-rows input[name=split_amount]').forEach(i=>{ s+=parseFloat((i.value||'0').replace(',','.'))||0; });
     document.getElementById('split-sum').textContent = s.toLocaleString('de-DE',{minimumFractionDigits:2,maximumFractionDigits:2})+' €'; }
+  function splitSubmit(form){
+    const lines = [...form.querySelectorAll('.split-row')].filter(row => row.querySelector('[name=split_amount]').value.trim());
+    if(lines.some(row => !row.querySelector('[name=split_category]').value)){
+      klarAlert('Bitte ein SKR-Konto wählen.'); return false;
+    }
+    if(lines.some(row => !row.querySelector('[name=split_vat]').value)){
+      klarAlert('Bitte Steuer wählen.'); return false;
+    }
+    return true;
+  }
   function openSplit(el){
-    document.getElementById('split-form').action='/zahlungen/tx/'+el.dataset.tid+'/split';
+    const form=document.getElementById('split-form');
+    form.action='/zahlungen/tx/'+el.dataset.tid+'/split';
+    form.dataset.needsAccount=needsExpenseAccount(el.dataset.cat);
     document.getElementById('split-total').textContent=el.dataset.amount+' €';
     document.getElementById('split-rows').innerHTML=''; addSplitRow(); addSplitRow(); splitSum();
     openModal('split-modal');
