@@ -1,6 +1,7 @@
 """The deploy gate uses only merged main revisions and their push workflows."""
 
 import json
+from html.parser import HTMLParser
 from http.client import HTTPConnection
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +14,23 @@ from scripts import deploy_gate, deploy_hosted
 SHA = "a" * 40
 OTHER = "b" * 40
 WORKFLOWS = ("test.yml", "tests-on-pr.yaml")
+
+
+def test_public_landing_page_links_to_browser_sign_in_and_hosted_setup():
+    hrefs = set()
+
+    class Links(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            if tag == "a":
+                hrefs.add(dict(attrs).get("href"))
+
+    root = Path(__file__).resolve().parents[1]
+    links = Links()
+    links.feed((root / "site/index.html").read_text(encoding="utf-8"))
+    assert {
+        "https://buha.fogu.app/login",
+        "https://github.com/itskeKs/klarbuchhaltung/blob/main/hosted/README.md#start-behind-an-existing-https-proxy",
+    } <= hrefs
 
 
 class Repository:

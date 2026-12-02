@@ -4,6 +4,11 @@ The German bookkeeping interface uses a Jinja app shell and shared local assets.
 this document when changing the visible design or copy. The public site maintains its own
 styles and tokens.
 
+On the public site, direct users with existing credentials to browser sign-in. Give
+operators a separate link to the hosted setup guide. Describe data storage as per-tenant
+storage on the deployment and keep structured product metadata aligned with the visible copy.
+Keep the sign-in action fully visible in the shared header at 360 px.
+
 ## Foundations
 
 - Load [tokens.css](static/tokens.css) before [components.css](static/components.css).

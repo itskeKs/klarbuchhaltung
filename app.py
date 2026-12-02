@@ -39,11 +39,7 @@ except ImportError:                                   # pragma: no cover - nur W
     fcntl = pty = termios = None
     TERMINAL_MOEGLICH = False
 
-# Vorlagen und statische Dateien explizit aus dem Bündel: in der gepackten App
-# liegt der Code in einem Temporärverzeichnis, das Flask von sich aus nicht kennt.
-app = Flask(__name__,
-            template_folder=str(core.BUNDLE / "templates"),
-            static_folder=str(core.BUNDLE / "static"))
+app = Flask(__name__)
 app.secret_key = "local-bookkeeping"  # nur für Flash-Messages, rein lokal
 app.config["TEMPLATES_AUTO_RELOAD"] = True  # Template-Änderungen ohne Neustart
 sock = Sock(app)

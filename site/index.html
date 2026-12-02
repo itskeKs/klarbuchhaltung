@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Buchhaltungssoftware für Freiberufler: kostenlos, ohne Abo | Klarbuchhaltung</title>
-<meta name="description" content="Kostenlose Buchhaltung für Freiberufler: Rechnungen, Belege, EÜR und USt-Voranmeldung an einem Ort. Open Source, ohne Abo, läuft auf deinem Rechner.">
+<title>Buchhaltung für Freiberufler im Browser | Klarbuchhaltung</title>
+<meta name="description" content="Buchhaltung für Freiberufler im Browser: Rechnungen, Belege, EÜR und USt-Voranmeldung. Open Source und auf einem eigenen Server betreibbar.">
 <meta name="color-scheme" content="light">
 <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large">
 <link rel="canonical" href="https://klarbuchhaltung.de/">
-<meta property="og:title" content="Buchhaltungssoftware für Freiberufler: kostenlos, ohne Abo">
-<meta property="og:description" content="Rechnungen, Belege, EÜR und USt-Voranmeldung an einem Ort. Open Source, ohne Abo, läuft komplett auf deinem Rechner.">
+<meta property="og:title" content="Buchhaltung für Freiberufler im Browser">
+<meta property="og:description" content="Rechnungen, Belege, EÜR und USt-Voranmeldung im Browser. Open Source und auf einem eigenen Server betreibbar.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://klarbuchhaltung.de/">
 <meta property="og:site_name" content="Klarbuchhaltung">
@@ -24,12 +24,7 @@
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="landing.css">
 
-<!--
-  Strukturierte Daten. Ein @graph statt drei getrennter Blöcke, damit die
-  Knoten sich per @id gegenseitig referenzieren können: Google und die
-  Antwortmaschinen lesen daraus Produkt, Preis (0 €) und die FAQ-Antworten.
-  Die Fragen unten stehen wortgleich im sichtbaren Text — sonst wertlos.
--->
+<!-- Use a single graph for the linked site, product and FAQ entries. -->
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -48,39 +43,31 @@
       "name": "Klarbuchhaltung",
       "url": "https://klarbuchhaltung.de/",
       "logo": "https://klarbuchhaltung.de/og.png",
-      "sameAs": ["https://github.com/lennardevertz/klarbuchhaltung"]
+      "sameAs": ["https://github.com/itskeKs/klarbuchhaltung"]
     },
     {
-      "@type": "SoftwareApplication",
+      "@type": "WebApplication",
       "@id": "https://klarbuchhaltung.de/#software",
       "name": "Klarbuchhaltung",
       "alternateName": "Klar",
       "applicationCategory": "FinanceApplication",
       "applicationSubCategory": "Buchhaltungssoftware",
-      "operatingSystem": "Windows, macOS, Linux",
-      "url": "https://klarbuchhaltung.de/",
-      "downloadUrl": "https://github.com/lennardevertz/klarbuchhaltung",
+      "browserRequirements": "Aktueller Webbrowser",
+      "url": "https://buha.fogu.app/login",
       "softwareHelp": "https://klarbuchhaltung.de/ratgeber/",
       "inLanguage": "de-DE",
       "license": "https://opensource.org/licenses/MIT",
-      "isAccessibleForFree": true,
-      "description": "Kostenlose Buchhaltungssoftware für Freiberufler in Deutschland: Rechnungen, Belegerfassung, EÜR und USt-Voranmeldung nach ELSTER-Kennzahlen. Läuft lokal auf dem eigenen Rechner, ohne Abo und ohne Cloud-Pflicht.",
+      "description": "Buchhaltung für Freiberufler in Deutschland: Rechnungen, Belege, EÜR und USt-Voranmeldung im Browser. Quelloffene Web-App zum eigenen Betrieb.",
       "featureList": [
         "Rechnungen in jeder Währung, mit USt, Reverse Charge oder §19",
-        "Belegerkennung aus PDF und Foto",
+        "Belegablage und Zuordnung zu Zahlungen",
         "Buchungsvorschläge nach SKR03",
         "EÜR nach § 4 Abs. 3 EStG",
         "USt-Voranmeldung im ELSTER-Layout (Kz 81, 86, 66, 83, 21, 45)",
         "Zusammenfassende Meldung, BWA und Summen- und Saldenliste",
-        "Bankumsätze per CSV-Import oder Nuri-/Wirex-Anbindung",
+        "Bankumsätze per CSV-Import oder über Enable Banking",
         "Export als PDF und CSV fürs Steuerbüro"
       ],
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "EUR",
-        "availability": "https://schema.org/InStock"
-      },
       "publisher": { "@id": "https://klarbuchhaltung.de/#organization" }
     },
     {
@@ -92,15 +79,15 @@
           "name": "Welche Buchhaltungssoftware für Freiberufler ist kostenlos?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Dauerhaft kostenlos sind vor allem quelloffene Programme, die auf dem eigenen Rechner laufen — Klar gehört dazu, ebenso etwa JVerein oder GnuCash für andere Zuschnitte. Die bekannten Cloud-Anbieter wie lexoffice, sevDesk oder Papierkram sind dagegen Abo-Dienste; kostenlos ist dort in der Regel nur eine Testphase oder ein stark begrenzter Einstiegstarif. Klar ist unter MIT-Lizenz veröffentlicht: kein Konto, kein Abo, keine Funktionsgrenze und keine Zahlungsdaten."
+            "text": "Bei quelloffener Software wie Klar entfällt die Lizenzgebühr. Beim eigenen Betrieb können Serverkosten anfallen. Kommerzielle Angebote mit Gratis-Tarif begrenzen häufig die Zahl der Belege oder den Funktionsumfang."
           }
         },
         {
           "@type": "Question",
-          "name": "Ist Klar wirklich dauerhaft kostenlos?",
+          "name": "Was kostet der eigene Betrieb?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Ja. Klar ist Open Source unter MIT-Lizenz und wird als fertige App für Windows, macOS und Linux verteilt. Es gibt keine Bezahlversion, keine Nutzergrenze und keine Funktion, die hinter einer Zahlung liegt. Kosten entstehen nur, wenn du freiwillig einen kostenpflichtigen KI-Zugang für die Belegerkennung einträgst — mit einem lokalen Modell über Ollama oder LM Studio bleibt auch das kostenlos."
+            "text": "Der Quellcode steht unter der MIT-Lizenz. Für den Betrieb brauchst du einen Server mit Docker Compose und einen HTTPS-Reverse-Proxy. Die Kosten dafür hängen von deiner Infrastruktur ab."
           }
         },
         {
@@ -132,7 +119,7 @@
           "name": "Wo liegen meine Daten?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Auf deinem Rechner. Die Buchhaltung ist eine SQLite-Datei plus ein Ordner mit Beleg-PDFs; der eingebaute Webserver hört nur auf 127.0.0.1. Es gibt kein Nutzerkonto und keinen Server, an den Daten gehen. Im Gegenzug liegt das Backup bei dir."
+            "text": "Deine Buchhaltung liegt auf dem Server, auf dem Klar läuft. Jeder Zugang hat eine eigene SQLite-Datenbank und einen eigenen Speicher für Belege und Rechnungen. Für die Sicherung ist der Betreiber zuständig."
           }
         },
         {
@@ -145,10 +132,10 @@
         },
         {
           "@type": "Question",
-          "name": "Welche Betriebssysteme werden unterstützt?",
+          "name": "Was brauche ich für die Anmeldung?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Windows, macOS und Linux. Die Pakete sind nicht signiert, deshalb quittiert der erste Start je nach System eine Warnung, die du einmalig bestätigst."
+            "text": "Du brauchst einen aktuellen Webbrowser und die Zugangsdaten, die du vom Betreiber deiner Instanz erhältst."
           }
         }
       ]
@@ -159,11 +146,7 @@
 </head>
 <body>
 
-<!--
-  Bildmarke: dieselbe Geometrie wie das App-Icon (packaging/make_icon.py),
-  nur invertiert — dunkles Squircle statt Papier, damit sie auf dem hellen
-  Seitenhintergrund steht. Einmal als symbol, dreimal per use eingesetzt.
--->
+<!-- Inverted mark shared by the header, dashboard preview and footer. -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <symbol id="mark" viewBox="0 0 89 89">
     <rect width="89" height="89" rx="22.5" fill="var(--ink)"/>
@@ -187,10 +170,10 @@
       <a href="#steuern">Steuern</a>
       <a href="/buchhaltung-freiberufler-kostenlos">Kostenlos</a>
       <a href="/ratgeber/">Ratgeber</a>
-      <a href="#agenten">Für Agenten</a>
+      <a href="#betrieb">Selbst betreiben</a>
     </nav>
     <div class="spacer"></div>
-    <a href="https://github.com/lennardevertz/klarbuchhaltung" class="cta cta--dark cta--sm">Loslegen</a>
+    <a href="https://buha.fogu.app/login" class="cta cta--dark cta--sm">Anmelden</a>
   </div>
 </header>
 
@@ -199,14 +182,14 @@
   <div class="hero__glow"></div>
   <div class="wrap hero__inner">
     <div>
-      <span class="badge"><span class="badge__dot"></span>Kostenlos · Open Source · läuft auf deinem Rechner</span>
+      <span class="badge"><span class="badge__dot"></span>Open Source · im Browser</span>
       <h1 class="disp">Buchhaltung für<br>Freiberufler.</h1>
-      <p class="hero__lead">Belege, Buchungen, Rechnungen und die Umsatzsteuer — an einem ruhigen Ort. Kostenlos und ohne Abo, für Freiberufler in Deutschland, die weltweit abrechnen.</p>
+      <p class="hero__lead">Belege, Buchungen, Rechnungen und Umsatzsteuer an einem Ort. Für Freiberufler in Deutschland, die weltweit abrechnen.</p>
       <div class="hero__actions">
-        <a href="https://github.com/lennardevertz/klarbuchhaltung" class="cta cta--dark">Kostenlos starten</a>
-        <a href="#funktionen" class="cta cta--outline">Funktionen ansehen</a>
+        <a href="https://buha.fogu.app/login" class="cta cta--dark">Zur Anmeldung</a>
+        <a href="#betrieb" class="cta cta--outline">Selbst betreiben</a>
       </div>
-      <p class="hero__fineprint">Keine Cloud-Pflicht · keine Weitergabe deiner Daten · Export jederzeit</p>
+      <p class="hero__fineprint">Für die Anmeldung brauchst du bestehende Zugangsdaten.</p>
     </div>
 
     <!-- App-Fenster -->
@@ -268,40 +251,12 @@
   </div>
 </section>
 
-<!-- Für Agenten: derselbe Text wie im README, zum Kopieren für Claude Code, Codex o. Ä. -->
-<section id="agenten" class="section section--surface agent">
-  <div class="wrap split">
-    <div>
-      <p class="kicker">Für Agenten</p>
-      <h2>Installieren lassen</h2>
-      <p class="section__lead">Diesen Text an Claude Code, Codex o. Ä. schicken, dann läuft die App.</p>
-    </div>
-    <div class="agentbox">
-      <button type="button" class="agentbox__copy">Kopieren</button>
-      <pre id="agent-prompt">Installiere https://github.com/lennardevertz/klarbuchhaltung und starte es.
-Voraussetzung ist Python 3.11 oder neuer.
-
-1. Repo klonen und hineinwechseln.
-2. Virtuelle Umgebung anlegen: python3 -m venv .venv
-3. Abhängigkeiten installieren: .venv/bin/pip install -r requirements.txt
-4. Web-App starten: ./bb-web  (läuft auf http://127.0.0.1:8765, öffnet den Browser)
-   Alternativ als eigenes Fenster: .venv/bin/python desktop.py
-
-Danach führt die App selbst durch die Einrichtung (Firma, Adresse, USt-IdNr.,
-Bank, Steuervorgaben). Die musst du nicht ausfüllen, sag mir nur Bescheid,
-wenn die Seite läuft. Es laufen keine Daten irgendwo hin: alles bleibt in einer
-lokalen SQLite-Datei, und der Server hört ausschließlich auf 127.0.0.1.</pre>
-    </div>
+<section id="betrieb" class="section section--surface">
+  <div class="wrap features__head">
+    <h2>Klar auf deinem Server betreiben</h2>
+    <p class="section__lead">Die Anleitung führt dich durch Docker Compose, HTTPS und das Anlegen der Zugänge.</p>
+    <a href="https://github.com/itskeKs/klarbuchhaltung/blob/main/hosted/README.md#start-behind-an-existing-https-proxy" class="cta cta--dark">Anleitung öffnen</a>
   </div>
-  <script>
-    document.querySelector(".agentbox__copy").addEventListener("click", function () {
-      var b = this;
-      navigator.clipboard.writeText(document.getElementById("agent-prompt").textContent).then(function () {
-        b.textContent = "Kopiert";
-        setTimeout(function () { b.textContent = "Kopieren"; }, 1600);
-      });
-    });
-  </script>
 </section>
 
 <!-- Banking -->
@@ -337,7 +292,7 @@ lokalen SQLite-Datei, und der Server hört ausschließlich auf 127.0.0.1.</pre>
           <div class="feed__row">
             <span class="feed__glyph feed__glyph--soft">↓</span>
             <div class="feed__text">
-              <div class="feed__name">Kartenzahlung · Wirex</div>
+              <div class="feed__name">Kartenzahlung</div>
               <div class="feed__meta">Bewirtung · Vorschlag SKR03 4650</div>
             </div>
             <span class="feed__amount num">−87,20 €</span>
@@ -357,7 +312,7 @@ lokalen SQLite-Datei, und der Server hört ausschließlich auf 127.0.0.1.</pre>
     <div class="banking__copy">
       <p class="kicker">Banking</p>
       <h2>Dein Konto liegt schon drin</h2>
-      <p class="section__lead">Kontoumsätze kommen per CSV-Import oder direkt aus dem angebundenen Nuri-/Wirex-Konto. Klar gleicht Eingänge mit offenen Rechnungen ab und lernt bei jeder Zuordnung dazu — festgeschrieben wird erst, wenn du bestätigst.</p>
+      <p class="section__lead">Importiere Umsätze als CSV oder rufe gebuchte Umsätze von einer Bank ab, die du über Enable Banking verbunden hast. Prüfe neue Zahlungen und ordne sie deinen Rechnungen oder Buchungskategorien zu.</p>
       <div class="reports">
         <div class="report">
           <span class="report__icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 11l4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></span>
@@ -376,7 +331,7 @@ lokalen SQLite-Datei, und der Server hört ausschließlich auf 127.0.0.1.</pre>
         </div>
         <div class="report">
           <span class="report__icon"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10.5h18"/></svg></span>
-          <div class="report__text"><div class="report__name">Nuri-/Wirex-Konto</div><div class="report__note">Karten- und Kontoumsätze, IBAN und SEPA — Anmeldung per Passkey</div></div>
+          <div class="report__text"><div class="report__name">Bank abrufen</div><div class="report__note">Gebuchte Umsätze über Enable Banking abrufen</div></div>
           <span class="report__tag">Optional</span>
         </div>
       </div>
@@ -397,8 +352,8 @@ lokalen SQLite-Datei, und der Server hört ausschließlich auf 127.0.0.1.</pre>
         <span class="feature__icon feature__icon--accent">
           <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M20 16v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2"/></svg>
         </span>
-        <h3>Belege lesen sich selbst</h3>
-        <p>PDF oder Foto reinziehen — Händler, Betrag und Datum werden erkannt und der passenden Zahlung zugeordnet.</p>
+        <h3>Belege ablegen</h3>
+        <p>PDF oder Foto hochladen und mit der passenden Zahlung verknüpfen.</p>
       </div>
       <div class="feature">
         <span class="feature__icon feature__icon--azure">
@@ -474,9 +429,9 @@ lokalen SQLite-Datei, und der Server hört ausschließlich auf 127.0.0.1.</pre>
 <section id="assistent" class="section section--surface assistant">
   <div class="wrap split">
     <div>
-      <p class="kicker">Assistent</p>
+      <p class="kicker">Entwicklungswerkzeuge</p>
       <h2>Frag einfach nach</h2>
-      <p class="section__lead">Der Assistent kennt deine Bücher. Er antwortet auf Fragen, erstellt Rechnungen und erfasst Zahlungen — und legt jede Aktion vorher zur Bestätigung vor. Nie im Stillen.</p>
+      <p class="section__lead">Der Assistent steht bei einem lokalen Start aus dem Quellcode zur Verfügung. Er beantwortet Fragen zur Buchhaltung und kann Rechnungen und Zahlungen zur Bestätigung vorschlagen.</p>
       <div class="prompts">
         <span class="prompt">Wofür gebe ich am meisten aus?</span>
         <span class="prompt">Rechnung für Acme, 2.400 €</span>
@@ -499,7 +454,7 @@ lokalen SQLite-Datei, und der Server hört ausschließlich auf 127.0.0.1.</pre>
       </div>
       <div class="chat__note">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-        Antwortet lokal, ohne deine Daten zu senden
+        Lokaler Start aus dem Quellcode
       </div>
     </div>
   </div>
@@ -583,17 +538,16 @@ lokalen SQLite-Datei, und der Server hört ausschließlich auf 127.0.0.1.</pre>
   <div class="wrap">
     <div class="features__head">
       <p class="kicker">Häufige Fragen</p>
-      <h2>Kostenlose Buchhaltung für Freiberufler</h2>
-      <p class="section__lead">Was „kostenlos“ hier konkret bedeutet, was das Finanzamt verlangt und wo die Grenzen liegen.</p>
+      <h2>Fragen zu Klarbuchhaltung</h2>
     </div>
     <div class="faq">
       <div class="faq__item">
         <h3>Welche Buchhaltungssoftware für Freiberufler ist kostenlos?</h3>
-        <p>Dauerhaft kostenlos sind vor allem quelloffene Programme, die auf dem eigenen Rechner laufen — Klar gehört dazu. Die bekannten Cloud-Anbieter wie lexoffice, sevDesk oder Papierkram sind Abo-Dienste; kostenlos ist dort in der Regel nur eine Testphase oder ein stark begrenzter Einstiegstarif. Der ausführliche <a href="/buchhaltung-freiberufler-kostenlos">Vergleich der kostenlosen Optionen</a> sortiert das nach Zuschnitt.</p>
+        <p>Bei quelloffener Software wie Klar entfällt die Lizenzgebühr. Beim eigenen Betrieb können Serverkosten anfallen. Kommerzielle Angebote mit Gratis-Tarif begrenzen häufig die Zahl der Belege oder den Funktionsumfang.</p>
       </div>
       <div class="faq__item">
-        <h3>Ist Klar wirklich dauerhaft kostenlos?</h3>
-        <p>Ja. Klar steht unter MIT-Lizenz und wird als fertige App für Windows, macOS und Linux verteilt. Kein Konto, kein Abo, keine Nutzergrenze, keine Funktion hinter einer Zahlung. Kosten entstehen nur, wenn du freiwillig einen kostenpflichtigen KI-Zugang für die Belegerkennung einträgst — mit einem lokalen Modell über Ollama oder LM Studio bleibt auch das kostenlos.</p>
+        <h3>Was kostet der eigene Betrieb?</h3>
+        <p>Der Quellcode steht unter der MIT-Lizenz. Für den Betrieb brauchst du einen Server mit Docker Compose und einen HTTPS-Reverse-Proxy. Die Kosten dafür hängen von deiner Infrastruktur ab.</p>
       </div>
       <div class="faq__item">
         <h3>Reicht eine kostenlose Buchhaltung für das Finanzamt?</h3>
@@ -609,15 +563,15 @@ lokalen SQLite-Datei, und der Server hört ausschließlich auf 127.0.0.1.</pre>
       </div>
       <div class="faq__item">
         <h3>Wo liegen meine Daten?</h3>
-        <p>Auf deinem Rechner. Die Buchhaltung ist eine SQLite-Datei plus ein Ordner mit Beleg-PDFs; der eingebaute Webserver hört nur auf 127.0.0.1. Kein Nutzerkonto, kein Server, an den etwas geht. Im Gegenzug liegt das Backup bei dir.</p>
+        <p>Deine Buchhaltung liegt auf dem Server, auf dem Klar läuft. Jeder Zugang hat eine eigene SQLite-Datenbank und einen eigenen Speicher für Belege und Rechnungen. Für die Sicherung ist der Betreiber zuständig.</p>
       </div>
       <div class="faq__item">
         <h3>Wie steige ich von lexoffice oder sevDesk um?</h3>
         <p>Am saubersten zum Quartals- oder Jahreswechsel: alten Zeitraum abschließen, Rechnungen und Belege als PDF und die Buchungen als CSV exportieren, Nummernkreis fortführen, erst danach kündigen. Schritt für Schritt in den Anleitungen zur <a href="/ratgeber/lexoffice-alternative">lexoffice-Alternative</a> und zur <a href="/ratgeber/sevdesk-alternative">sevDesk-Alternative</a>.</p>
       </div>
       <div class="faq__item">
-        <h3>Welche Betriebssysteme werden unterstützt?</h3>
-        <p>Windows, macOS und Linux. Die Pakete sind nicht signiert, deshalb quittiert der erste Start je nach System eine Warnung, die du einmalig bestätigst.</p>
+        <h3>Was brauche ich für die Anmeldung?</h3>
+        <p>Du brauchst einen aktuellen Webbrowser und die Zugangsdaten, die du vom Betreiber deiner Instanz erhältst.</p>
       </div>
     </div>
   </div>
@@ -627,8 +581,8 @@ lokalen SQLite-Datei, und der Server hört ausschließlich auf 127.0.0.1.</pre>
 <section class="section final section--surface dotted">
   <div class="wrap">
     <h2>Bereit, wenn du es bist</h2>
-    <p>Lade Klar herunter, importiere deine Umsätze und lass den Rest von hier aus laufen.</p>
-    <a href="https://github.com/lennardevertz/klarbuchhaltung" class="cta cta--dark">Kostenlos starten</a>
+    <p>Melde dich mit deinen Zugangsdaten im Browser an und öffne deine Buchhaltung.</p>
+    <a href="https://buha.fogu.app/login" class="cta cta--dark">Zur Anmeldung</a>
   </div>
 </section>
 

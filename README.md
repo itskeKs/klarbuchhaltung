@@ -1,38 +1,11 @@
-# Buchhaltung
+# Klarbuchhaltung
 
-Lokale Buchhaltung für Freelancer und kleine Betriebe — statt Cloud-Abo.
+Self-hosted bookkeeping for German freelancers and small businesses, with a German-language browser interface.
 
-Website: [klarbuchhaltung.de](https://klarbuchhaltung.de)
-
-### Für Agenten
-
-Diesen Text an Claude Code, Codex o. Ä. schicken, dann läuft die App:
-
-```text
-Installiere https://github.com/lennardevertz/klarbuchhaltung und starte es.
-Voraussetzung ist Python 3.11 oder neuer.
-
-1. Repo klonen und hineinwechseln.
-2. Virtuelle Umgebung anlegen: python3 -m venv .venv
-3. Abhängigkeiten installieren: .venv/bin/pip install -r requirements.txt
-4. Web-App starten: ./bb-web  (läuft auf http://127.0.0.1:8765, öffnet den Browser)
-   Alternativ als eigenes Fenster: .venv/bin/python desktop.py
-
-Danach führt die App selbst durch die Einrichtung (Firma, Adresse, USt-IdNr.,
-Bank, Steuervorgaben) — die musst du nicht ausfüllen, sag mir nur Bescheid,
-wenn die Seite läuft. Es laufen keine Daten irgendwo hin: alles bleibt in einer
-lokalen SQLite-Datei, und der Server hört ausschließlich auf 127.0.0.1.
-```
+[Product site](https://klarbuchhaltung.de) · [Hosted sign-in](https://buha.fogu.app/login) · [Deployment guide](hosted/README.md#start-behind-an-existing-https-proxy)
 
 Ausgelegt auf deutsche **Regelbesteuerung**, **EÜR** und **USt-Voranmeldung über
 ELSTER**, inklusive **Reverse Charge** für EU-Kunden und Drittland.
-
-**Alle Daten bleiben auf deinem Rechner.** Kein Konto, kein Server, keine
-laufenden Kosten — eine SQLite-Datei und deine Belege als PDF.
-
-<p align="center">
-  <img src="packaging/Buchhaltung.png" width="96" alt="">
-</p>
 
 ![Übersicht](docs/screenshots/uebersicht.jpg)
 
@@ -54,92 +27,16 @@ laufenden Kosten — eine SQLite-Datei und deine Belege als PDF.
 
 ---
 
-[Hosted bank import guide](hosted/README.md)
+## Deploy and sign in
 
-## Installieren
+Use Docker Compose and an HTTPS reverse proxy. The [deployment guide](hosted/README.md#start-behind-an-existing-https-proxy)
+covers provisioning two logins, configuring the proxy and starting the stack. Each login
+has a separate SQLite ledger and document volume. Open the deployment URL in a browser
+and sign in with the username and password provided by its operator.
 
-Fertige Pakete liegen unter [Releases](https://github.com/itskeKs/klarbuchhaltung/releases).
-
-| System | Datei | Start |
-|--------|-------|-------|
-| macOS | `Buchhaltung-*-macOS.dmg` | Öffnen, App nach *Programme* ziehen |
-| Windows | `Buchhaltung-*-Windows.zip` | Entpacken, `Buchhaltung.exe` starten |
-| Linux | `Buchhaltung-*-Linux.tar.gz` | Entpacken, `Buchhaltung` starten |
-
-### Beim ersten Start kommt eine Warnung
-
-Die Pakete sind **nicht signiert** — dafür bräuchte es kostenpflichtige
-Zertifikate von Apple bzw. einer Zertifizierungsstelle. Das ist normal für
-freie Software, sieht beim ersten Start aber unschön aus:
-
-- **macOS:** „…kann nicht geöffnet werden, da der Entwickler nicht verifiziert
-  werden kann." → Rechtsklick auf die App → **Öffnen** → im Dialog nochmals
-  **Öffnen**. Nur einmal nötig.
-- **Windows:** SmartScreen meldet einen unbekannten Herausgeber. →
-  **Weitere Informationen** → **Trotzdem ausführen**.
-- **Linux:** braucht WebKitGTK (`sudo apt install gir1.2-webkit2-4.1`).
-
-Wem das nicht geheuer ist: aus dem Quellcode betreiben, siehe unten.
-
----
-
-## Selbst betreiben (aus dem Quellcode)
-
-Voraussetzung ist Python 3.11 oder neuer.
-
-```bash
-git clone https://github.com/lennardevertz/klarbuchhaltung.git
-cd klarbuchhaltung
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-
-.venv/bin/python desktop.py     # eigenes Fenster
-# oder
-./bb-web                        # im Browser auf http://127.0.0.1:8765
-```
-
-Beim ersten Start führt die App durch die Einrichtung: Firma, Adresse,
-USt-IdNr., Bankverbindung sowie die Rechnungs- und Steuervorgaben. Daraus
-entsteht eine `config.toml`, die du später jederzeit von Hand oder über die
-Einstellungen ändern kannst.
-
-Der Server hört ausschließlich auf `127.0.0.1` — er ist von außen nicht
-erreichbar. Wer ihn dennoch im Heimnetz erreichbar machen will, sollte einen
-Reverse Proxy mit Zugriffsschutz davorsetzen; die App bringt **keine**
-Anmeldung mit.
-
-### Selbst bauen
-
-```bash
-.venv/bin/pip install pyinstaller pillow
-.venv/bin/python packaging/make_icon.py
-./packaging/build.sh                     # Ergebnis in dist/release/
-```
-
----
-
-## Profile (mehrere Buchhaltungen)
-
-Beim Start erscheint eine Profilauswahl. Jedes Profil ist eine **eigenständige
-Buchhaltung** mit eigener Konfiguration, Datenbank und Belegablage — zwischen
-Profilen wird nichts geteilt. Praktisch für mehrere Firmen oder um
-Vorjahre getrennt zu halten.
-
-- Gibt es nur ein Profil, springt die App direkt hinein.
-- Wechseln über die Kachel unten links in der Seitenleiste.
-- „Aus der Liste nehmen" löscht **nichts** — die Daten bleiben liegen.
-
-### Wo die Daten liegen
-
-| Betrieb | Ort |
-|---------|-----|
-| Installierte App (macOS) | `~/Library/Application Support/Buchhaltung/` |
-| Installierte App (Windows) | `%APPDATA%\Buchhaltung\` |
-| Installierte App (Linux) | `~/.local/share/buchhaltung/` |
-| Aus dem Quellcode | im Projektordner |
-
-Mit der Umgebungsvariable `BB_HOME` lässt sich ein beliebiger Ort erzwingen.
-Darunter liegt je Profil `profiles/<name>/` mit `config.toml` und `data/`.
+On first sign-in, the app asks for company details, address, VAT ID, bank details and
+invoicing and tax settings. See the [hosted banking guide](hosted/README.md#connect-a-bank)
+to connect a bank and the [operator guide](hosted/README.md#back-up-and-restore) for backups.
 
 ---
 
@@ -160,6 +57,8 @@ Darunter liegt je Profil `profiles/<name>/` mit `config.toml` und `data/`.
 
 ### Banking
 
+- **Hosted bank sync** fetches booked transactions through Enable Banking after
+  you connect an account. Review and assign the imported payments in **Zahlungen**.
 - **CSV-Import** des Bankexports. Die komplette Historie darf jedes Mal rein —
   Duplikate erkennt die App per Prüfsumme.
 - **Automatischer Abgleich**: Eingänge werden offenen Rechnungen mit gleichem
@@ -167,14 +66,16 @@ Darunter liegt je Profil `profiles/<name>/` mit `config.toml` und `data/`.
 - **[Regeln, die sich selbst lernen](docs/acceptance/recurring-payments.md)**: Sobald du eine Buchung zuordnest, merkt
   sich die App die Zuordnung je Beschreibung und schlägt sie beim nächsten Mal
   vor — bestätigen musst du weiterhin selbst.
-![Banking](docs/screenshots/banking.jpg)
+![Banking](docs/screenshots/hosted-banking/banking-after-desktop.png)
 
-- **Nuri-/Wirex-Konto direkt angebunden** (optional): Karten- und
+- **Standalone source run:** Nuri-/Wirex-Konto direkt angebunden (optional). Karten- und
   Kontoumsätze, IBAN und SEPA laufen über den MCP-Server von Wirex. Die
   Anmeldung erfolgt per **Passkey**; das Sitzungs-Token gilt rund eine Stunde
   und wird nur im Arbeitsspeicher gehalten, nie auf die Platte geschrieben.
 
-### Chat und KI — mit dem Anbieter deiner Wahl
+### Local chat and AI tools
+
+The chat and its configuration are available in the standalone source run.
 
 Der eingebaute Chat spricht **jede OpenAI-kompatible Schnittstelle**. Du
 trägst in den Einstellungen Base-URL, Modell und Schlüssel ein; der Schlüssel
@@ -189,9 +90,8 @@ bleibt lokal in deiner Profilablage.
 | DeepSeek | `https://api.deepseek.com/v1` |
 | Anthropic (Claude) | `https://api.anthropic.com/v1` |
 
-Mit Ollama oder LM Studio verlässt **kein Byte den Rechner** — dieselbe Zusage
-wie beim Rest der App. Ohne eingetragenen Zugang bleibt der Chat einfach aus,
-alles andere funktioniert unverändert.
+Mit Ollama oder LM Studio bleibt die Chat-Verarbeitung lokal. Ohne eingetragenen
+Zugang bleibt der Chat aus.
 
 ![Chat](docs/screenshots/chat.jpg)
 
@@ -209,7 +109,26 @@ erst nach deiner Bestätigung.
 > PDF könnte darüber Anweisungen einschleusen. Lass ihn aus, wenn du Belege
 > von Dritten verarbeitest.
 
-### Weitere Zugänge
+### Local tools and legacy data
+
+Use the [development setup](CONTRIBUTING.md#development-environment) for the CLI,
+MCP server and standalone browser interface (`./bb-web`). `BB_HOME` selects the local
+data root. It defaults to the checkout. The standalone browser listens on loopback
+and does not provide sign-in. Use the hosted stack for a network deployment.
+
+The CLI and standalone web UI can still read existing local data. To use a prior
+installation's ledger with local tools, set `BB_HOME` to its data root. The default
+legacy paths were:
+
+| System | Previous data root |
+| --- | --- |
+| macOS | `~/Library/Application Support/Buchhaltung/` |
+| Windows | `%APPDATA%\Buchhaltung\` or `~/AppData/Roaming/Buchhaltung/` |
+| Linux | `$XDG_DATA_HOME/buchhaltung/` or `~/.local/share/buchhaltung/` |
+
+In a local run, each profile holds `profiles/<name>/config.toml` and `profiles/<name>/data/`.
+The standalone web UI switches profiles from the sidebar. Removing a local profile from
+the list leaves its files in place.
 
 - **MCP-Server** für Claude Code, Codex oder Cursor: `./bb-mcp` — dieselben
   Werkzeuge wie im Chat, erzeugt aus derselben Quelle, also nie veraltet
@@ -294,9 +213,9 @@ Rechnungsnummern laufen je Monat fortlaufend: `JJJJ-MM-NNNN`.
 
 ## Datensicherung & Recht
 
-- **Backup:** Sichere regelmäßig den Profilordner (`profiles/`, Ort siehe oben) —
-  darin liegen Datenbank, Rechnungs-PDFs, Belege und die Konfiguration. Er ist
-  bewusst nicht im Git.
+- **Backup:** Follow the [hosted backup procedure](hosted/README.md#back-up-and-restore).
+  For local tools, back up your `BB_HOME` data, including each profile's configuration,
+  database, invoices and receipts.
 - **Aufbewahrung:** Rechnungen und Buchungsbelege müssen aufbewahrt werden
   (seit 2025 i. d. R. **8 Jahre**, vorher 10). PDFs unverändert lassen (GoBD).
 - **E-Rechnung:** Seit 01.01.2025 müssen Unternehmen E-Rechnungen (XRechnung/ZUGFeRD)
@@ -315,23 +234,23 @@ Rechnungsnummern laufen je Monat fortlaufend: `JJJJ-MM-NNNN`.
 ## Aufbau
 
 ```
-core.py              gemeinsame Logik (Datenbank, PDF, Steuerberechnung)
-app.py               Web-App (Flask)
-desktop.py           Fenster-Hülle (pywebview), Einstiegspunkt der App
-bookkeeping.py       CLI      · bb        Wrapper dafür
-assistant.py         LLM-Werkzeuge für den Chat
-mcp_server.py        MCP-Server · bb-mcp  Wrapper dafür
-wirex.py             Anbindung an das Wirex-Konto
-templates/           HTML-Seiten
-static/              CSS und Schriften der Oberfläche
-fonts/               eingebettete Schrift für die PDFs
-packaging/           Icons, PyInstaller-Spec, Bauskript
-tests/               Testsuite (läuft auf macOS, Windows und Linux)
-profiles/            deine Buchhaltungen (nicht im Git)
+core.py              Shared database, PDF and reporting logic
+app.py               Flask web application
+hosted/              Gateway, tenant runtime and bank integration
+compose.hosted.yml   Hosted deployment stack
+bookkeeping.py       CLI, launched by bb
+assistant.py         Tools for the local chat
+mcp_server.py        MCP server, launched by bb-mcp
+wirex.py             Local Wirex account integration
+templates/           HTML views
+static/              CSS and fonts for the browser interface
+fonts/               Fonts embedded in PDF invoices
+tests/               Application and deployment tests for Linux CI
+profiles/            Local profile data, excluded from Git
 
-site/                Landing-Page klarbuchhaltung.de (statisch, eigenständig)
-worker.js            Cloudflare Worker: liefert site/ aus, leitet Nebendomains um
-wrangler.jsonc       Deploy-Konfiguration dafür
+site/                Static product site for klarbuchhaltung.de
+worker.js            Cloudflare worker for static assets and redirects
+wrangler.jsonc       Configuration for the public site
 ```
 
 ---
@@ -343,6 +262,8 @@ und hat mit der App nichts zu tun — reines HTML/CSS, kein Build-Schritt, keine
 externen Fonts oder CDNs. `site/tokens.css` und `site/fonts/` sind Kopien aus
 `static/`, damit der Ordner allein lauffähig ist. Änderst du die Design-Tokens
 der App, musst du sie hier von Hand nachziehen.
+
+Regenerate the public social preview with `python3 scripts/make_og.py` using Pillow.
 
 Lokal ansehen:
 

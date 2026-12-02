@@ -1,8 +1,8 @@
 # Agent notes for Klarbuchhaltung
 
 Klarbuchhaltung helps German freelancers and small businesses manage invoices, payments,
-documents and reports. The software uses Flask, Jinja and SQLite, with a pywebview desktop shell and a
-Gunicorn/Compose hosted stack. Develop with Python 3.13. The fork maintainer is
+documents and reports. The software uses Flask, Jinja and SQLite with a Gunicorn/Compose
+hosted stack. Develop with Python 3.13. The fork maintainer is
 Christian Kunkel (`itskeKs`). The [MIT license](LICENSE) retains upstream copyright.
 
 See the [roadmap](docs/roadmap.md), [feature status](docs/feature-status.md),
@@ -12,7 +12,7 @@ are in English. Tests may quote the actual German interface.
 
 ## Project boundaries
 
-- The fork tracks `lennardevertz/klarbuchhaltung`. Preserve desktop, CLI, MCP and the public
+- The fork tracks `lennardevertz/klarbuchhaltung`. Preserve CLI, MCP and the public
   site when working on the hosted app. Work and decisions for this fork live in its own tracker.
 - `core.py` owns bookkeeping behavior and storage. Keep it independent of Flask, hosted
   routing and tool transports. Change the storage or domain layer before the callers that
@@ -119,7 +119,8 @@ apply regardless of scoped context.
 | `make hooks` | enables `.githooks/pre-commit` for lint and documentation checks on staged content |
 
 The Kit workflow runs lint, agent-rule and docs checks on pull requests and pushes to `main`.
-The existing application workflow retains its macOS, Linux and Windows test jobs.
+The application workflow runs the test suite, including browser checks, and the hosted
+Compose deployment rehearsal on Linux.
 Fix failed checks before merging. Enable the local pre-commit hook and run it as configured.
 
 Update docs in the same PR under the documentation contract (the docs rule under

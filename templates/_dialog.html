@@ -1,6 +1,5 @@
-{# Ersatz für die nativen confirm()/alert()-Fenster. In der Desktop-App rendert
-   WebKit die mit Python-Icon und Systemknöpfen – das passt nicht und blockiert
-   obendrein die Automatisierung. klarConfirm/klarAlert liefern Promises. #}
+{# Shared browser dialogs preserve the app's styling and support keyboard use.
+   klarConfirm and klarAlert return promises. #}
 <style>
   /* Als <dialog> + showModal(), damit es auch über einem anderen offenen
      <dialog> liegt (Top-Layer) – ein z-index-Overlay läge darunter. */

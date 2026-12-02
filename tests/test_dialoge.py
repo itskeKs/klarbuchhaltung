@@ -1,9 +1,4 @@
-"""Keine nativen Browser-Dialoge.
-
-In der Desktop-App rendert WebKit confirm()/alert() als Systemfenster mit
-Python-Icon. Das sieht falsch aus und blockiert obendrein jede Automatisierung,
-weil ein offener Modaldialog alle weiteren Ereignisse anhält.
-"""
+"""Keep browser confirmations and alerts inside the shared app dialog."""
 import re
 from pathlib import Path
 
