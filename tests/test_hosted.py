@@ -5643,22 +5643,30 @@ def test_full_payments_csv_tracks_the_confirmed_receipt_across_booking_months(sa
                 assert ("Buchungsmonat noch offen" in receipt["Beschreibung"]) == (phase == "confirmed")
 
 
-@pytest.mark.parametrize("home", ["EUR", "GBP"])
-def test_undated_foreign_payment_csv_leaves_conversion_open(sandbox, monkeypatch, home):
+@pytest.mark.parametrize("home, currency", [("EUR", "GBP"), ("GBP", "GBP"), ("GBP", "EUR"), ("EUR", "EUR")])
+def test_payments_csv_uses_ledger_currency_for_dated_and_undated_amounts(sandbox, monkeypatch, home, currency):
     import core
     from app import app
 
     core.save_settings({"home_currency": home})
     with closing(core.db()) as ledger, ledger:
+        core.create_manual_transaction(ledger, "2026-11-29", "Sample payment", -23, home)
         ledger.execute("INSERT INTO bank_statement_assessments "
                        "(review_key, account_key, date, amount, currency, state, details) "
-                       "VALUES ('fixture', 'account-a', '2026-11-30', -23, 'GBP', 'unplaced', ?)",
-                       (json.dumps({"fiscal_bounds": ["2026-11-30", "2026-12-01"]}),))
+                       "VALUES ('fixture', 'account-a', '2026-11-30', -17, ?, 'unplaced', ?)",
+                       (currency, json.dumps({"fiscal_bounds": ["2026-11-30", "2026-12-01"]})))
     monkeypatch.setitem(app.config, "KLAR_HOSTED", True)
     response = app.test_client().get("/zahlungen/export")
-    row, = csv.DictReader(io.StringIO(response.get_data(as_text=True)))
-    assert row["Datum"] == row["Betrag_EUR"] == ""
-    assert row["Währung"] == "GBP" and float(row["Betrag"]) == -23
+    assert response.status_code == 200
+    dated, undated = csv.DictReader(io.StringIO(response.get_data(as_text=True)))
+    column = f"Betrag_{home}"
+    assert dated["Datum"] == "2026-11-29" and float(dated[column]) == -23
+    assert undated["Datum"] == "" and undated["Währung"] == currency
+    assert float(undated["Betrag"]) == -17
+    if currency == home:
+        assert float(undated[column]) == -17
+    else:
+        assert undated[column] == ""
 
 
 @pytest.mark.parametrize("axis", ["value_date", "transaction_date"])
