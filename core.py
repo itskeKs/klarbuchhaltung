@@ -1647,6 +1647,56 @@ def get_invoice_items(conn, invoice_id: int) -> list:
     ).fetchall()
 
 
+def invoice_export_data(conn, cfg, invoice_id: int) -> dict:
+    """Map a stored invoice for electronic export without changing the ledger."""
+    invoice = get_invoice(conn, invoice_id)
+    if invoice is None:
+        raise ValueError("Rechnung nicht gefunden. Bitte die Rechnungsauswahl prüfen.")
+    rows = get_invoice_items(conn, invoice_id)
+    if not rows:
+        raise ValueError("Die Rechnung enthält keine Positionen. Bitte die Rechnung prüfen.")
+
+    items = []
+    by_rate = {}
+    for row in rows:
+        quantity = Decimal(str(row["quantity"]))
+        price = Decimal(str(row["unit_price"]))
+        line_net = Decimal(str(row["line_net"]))
+        if money(quantity * price) != line_net:
+            raise ValueError("Der Nettobetrag einer Rechnungsposition stimmt nicht. "
+                             "Bitte Menge und Einzelpreis prüfen.")
+        rate = row["vat_rate"]
+        by_rate[rate] = by_rate.get(rate, 0) + line_net
+        items.append({"description": row["description"], "quantity": quantity,
+                      "unit": row["unit"], "unit_price": price, "vat_rate": rate,
+                      "line_net": line_net})
+
+    # Round once per rate, then compare with the invoice's stored totals.
+    groups = {rate: {"net": base, "vat": money(base * rate / 100)}
+              for rate, base in by_rate.items()}
+    net = sum(by_rate.values())
+    vat = sum(group["vat"] for group in groups.values())
+    if net != Decimal(str(invoice["net"])):
+        raise ValueError("Die Nettosumme der Positionen weicht von der Rechnung ab. "
+                         "Bitte die Positionen prüfen.")
+    if vat != Decimal(str(invoice["vat"])):
+        raise ValueError(f"Die Umsatzsteuer je Steuersatz ergibt zusammen {fmt(vat)}, "
+                         f"auf der Rechnung stehen {fmt(invoice['vat'])}. "
+                         "Bitte die Steuersätze und Rundung prüfen.")
+    if net + vat != Decimal(str(invoice["gross"])):
+        raise ValueError("Der Bruttobetrag der Rechnung stimmt nicht. "
+                         "Bitte Nettosumme und Umsatzsteuer prüfen.")
+
+    return {
+        **{key: invoice[key] for key in ("number", "issue_date", "service_from", "service_to",
+                                         "due_date", "currency", "kind", "supply_type")},
+        "seller": {key: cfg["business"].get(key) for key in
+                   ("name", "owner", "address_lines", "vat_id", "tax_number", "email", "phone")},
+        "buyer": {key: invoice["customer_" + key] for key in ("name", "address", "vat_id")},
+        "items": items, "vat_groups": groups, "net": net, "vat": vat, "gross": net + vat,
+    }
+
+
 def delete_invoice(conn, invoice_id: int) -> dict:
     """Rechnung endgültig löschen: Positionen, PDF-Datei und Zuordnungen von Zahlungen.
     Zugeordnete Bankbuchungen bleiben erhalten, werden aber wieder auf 'offen' gesetzt.
