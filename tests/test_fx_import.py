@@ -286,3 +286,15 @@ def test_einvoice_line_service_periods(conn, cfg, einvoices):
     for raw in (line_only, cii):
         for row in (core.read_einvoice(conn, raw), core.import_einvoice(conn, cfg, raw)):
             assert (row["service_from"], row["service_to"]) == ("2026-01-01", "2026-01-31")
+
+
+def test_einvoice_original_cannot_be_replaced(conn, cfg, einvoices):
+    assert not core.is_einvoice({"pdf_path": "Invoice-E-Rechnung-123.pdf"})
+    for raw in (einvoices[0], einvoices[2]):
+        invoice = core.import_einvoice(conn, cfg, raw)
+        assert core.is_einvoice(invoice)
+        with pytest.raises(ValueError, match="Original"):
+            core.set_invoice_pdf(conn, invoice["id"], b"replacement")
+        with pytest.raises(ValueError, match="Original"):
+            core.regenerate_invoice_pdf(conn, cfg, invoice["id"])
+        assert core.abs_pfad(invoice["pdf_path"]).read_bytes() == raw
