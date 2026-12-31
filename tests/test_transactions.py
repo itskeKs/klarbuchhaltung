@@ -75,6 +75,34 @@ def test_import_ordnet_eingang_offener_rechnung_zu(conn, customer, make_invoice)
     assert core.get_invoice(conn, inv["id"])["paid_date"] == "2026-03-15"
 
 
+@pytest.mark.parametrize("closed", [False, True])
+def test_bank_csv_preserves_paid_invoice_period(conn, cfg, customer, make_invoice, closed):
+    paid = make_invoice(customer=customer, issue_date="2026-10-01",
+                        paid_date="2026-10-10", items=[{"description": "Beratung",
+                                                       "unit_price": "100.00", "vat_rate": 19}])
+    if closed:
+        core.close_period("2026-10")
+
+    result = core.import_bank_csv(conn, bank_csv(row("Andere Zahlung", "119.00", "2026-11-30")))
+
+    assert core.get_invoice(conn, paid["id"])["paid_date"] == "2026-10-10"
+    assert result == {"imported": 1, "duplicates": 0, "matched": 0}
+    receipt, = core.list_transactions(conn)
+    assert receipt["invoice_id"] is None and receipt["category"] == "offen"
+    assert core.figures_for_period(conn, cfg, "2026-10")["einnahmen_brutto"] == 119
+    assert core.figures_for_period(conn, cfg, "2026-11")["einnahmen_brutto"] == 0
+
+
+def test_auto_match_skips_nearer_paid_invoice(conn, customer, make_invoice):
+    eligible = make_invoice(customer=customer, issue_date="2026-03-01")
+    paid = make_invoice(customer=customer, issue_date="2026-03-13", paid_date="2026-03-14")
+
+    core.import_bank_csv(conn, bank_csv(row("Zahlung", "1190.00")))
+
+    assert core.list_transactions(conn)[0]["invoice_id"] == eligible["id"]
+    assert core.get_invoice(conn, paid["id"])["paid_date"] == "2026-03-14"
+
+
 def test_auto_match_waehlt_die_zeitlich_naechste_rechnung(conn, customer, make_invoice):
     fern = make_invoice(customer=customer, issue_date="2026-01-05")
     nah = make_invoice(customer=customer, issue_date="2026-03-14")

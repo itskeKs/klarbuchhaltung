@@ -4615,7 +4615,7 @@ def _auto_match_transactions(conn) -> int:
     ).fetchall()
     for t in txs:
         cands = conn.execute(
-            """SELECT * FROM invoices WHERE ABS(gross - ?) < 0.005
+            """SELECT * FROM invoices WHERE paid_date IS NULL AND ABS(gross - ?) < 0.005
                AND id NOT IN (SELECT invoice_id FROM transactions WHERE invoice_id IS NOT NULL)""",
             (t["amount_home"],),
         ).fetchall()
