@@ -1,4 +1,6 @@
 """Ausgangsrechnungen: Berechnung, Nummernkreis, Zahlung, PDF-Verwaltung."""
+from decimal import Decimal
+
 import pytest
 
 import core
@@ -254,3 +256,94 @@ def test_create_invoice_kind_wird_aus_kunde_erzwungen(conn, cfg, eu_customer):
                 "unit_price": "1000", "vat_rate": 19}], render=False)
     assert inv["kind"] == "eu"
     assert float(inv["vat"]) == 0.0 and float(inv["gross"]) == 1000.0
+
+
+@pytest.mark.pdf
+def test_invoice_export_snapshot(conn, cfg, customer, make_invoice):
+    inv = make_invoice(customer=customer, service_from="2026-03-01", service_to="2026-03-09",
+                       render=True, items=[
+                           {"description": "Beratung", "quantity": "2", "unit": "h",
+                            "unit_price": "100", "vat_rate": 19}])
+    conn.execute("UPDATE customers SET name = 'New name' WHERE id = ?", (customer["id"],))
+    cfg["invoice"]["payment_terms_days"] = 90
+    cfg["invoice"]["currency"] = "USD"
+    pdf = core.abs_pfad(inv["pdf_path"])
+    before = conn.total_changes, pdf.read_bytes()
+    data = core.invoice_export_data(conn, cfg, inv["id"])
+    assert (conn.total_changes, pdf.read_bytes()) == before
+    assert data["number"] == inv["number"]
+    assert (data["issue_date"], data["due_date"]) == ("2026-03-10", "2026-03-24")
+    assert (data["service_from"], data["service_to"]) == ("2026-03-01", "2026-03-09")
+    assert data["currency"] == "EUR"
+    assert data["seller"]["name"] == "Testfirma"
+    assert data["seller"]["vat_id"] == "DE123456789"
+    assert data["buyer"] == {"name": "ACME GmbH", "address": "Hauptstr. 1\n10115 Berlin",
+                             "vat_id": None}
+    assert data["items"] == [{"description": "Beratung", "quantity": Decimal("2"), "unit": "h",
+                              "unit_price": Decimal("100"), "vat_rate": 19, "line_net": Decimal("200")}]
+    assert (data["net"], data["vat"], data["gross"]) == (200, 38, 238)
+
+
+def test_invoice_export_groups_before_rounding(conn, cfg, customer, make_invoice):
+    inv = make_invoice(customer=customer, items=[
+        {"description": "A", "unit_price": "0.03", "vat_rate": 19},
+        {"description": "B", "unit_price": "10", "vat_rate": 7},
+        {"description": "C", "unit_price": "0.03", "vat_rate": 19}])
+    data = core.invoice_export_data(conn, cfg, inv["id"])
+    assert [item["description"] for item in data["items"]] == ["A", "B", "C"]
+    assert data["vat_groups"] == {
+        19: {"net": Decimal("0.06"), "vat": Decimal("0.01")},
+        7: {"net": Decimal("10"), "vat": Decimal("0.70")}}
+    assert data["gross"] == Decimal("10.77")
+
+
+@pytest.mark.parametrize("kind,supply,vat_id", [
+    ("domestic", "service", None), ("domestic", "exempt", None),
+    ("eu", "goods", "NL123456789B01"), ("third", "service", "US123456"),
+])
+def test_invoice_export_zero_vat(conn, cfg, kind, supply, vat_id):
+    inv = core.create_invoice(
+        conn, cfg, customer=core.adhoc_customer("Buyer", "", vat_id), kind=kind,
+        issue_date="2026-03-10", service_from="2026-03-10", service_to=None,
+        supply_type=supply, render=False,
+        items=[{"description": "A", "unit_price": "10", "vat_rate": 0}])
+    data = core.invoice_export_data(conn, cfg, inv["id"])
+    assert (data["kind"], data["supply_type"], data["buyer"]["vat_id"]) == (kind, supply, vat_id)
+    assert data["vat_groups"] == {0: {"net": 10, "vat": 0}}
+
+
+@pytest.mark.pdf
+def test_invoice_export_rejects_rounding_difference(conn, cfg, customer, make_invoice):
+    inv = make_invoice(customer=customer, render=True, items=[
+        {"description": "A", "unit_price": "10.02", "vat_rate": 19},
+        {"description": "B", "unit_price": "10.04", "vat_rate": 7}])
+    assert inv["vat"] == 2.61
+    pdf = core.abs_pfad(inv["pdf_path"])
+    before = conn.total_changes, pdf.read_bytes()
+    with pytest.raises(ValueError, match="Umsatzsteuer.*2,60.*2,61"):
+        core.invoice_export_data(conn, cfg, inv["id"])
+    assert (conn.total_changes, pdf.read_bytes()) == before
+
+
+@pytest.mark.parametrize("column", ["net", "gross", "vat"])
+def test_invoice_export_rejects_inconsistent_totals(conn, cfg, customer, make_invoice, column):
+    inv = make_invoice(customer=customer)
+    conn.execute(f"UPDATE invoices SET {column} = 1 WHERE id = ?", (inv["id"],))
+    with pytest.raises(ValueError, match="Rechnung"):
+        core.invoice_export_data(conn, cfg, inv["id"])
+
+
+def test_invoice_export_requires_invoice_and_items(conn, cfg, customer, make_invoice):
+    with pytest.raises(ValueError, match="Rechnung nicht gefunden"):
+        core.invoice_export_data(conn, cfg, 99)
+    inv = make_invoice(customer=customer)
+    conn.execute("DELETE FROM invoice_items WHERE invoice_id = ?", (inv["id"],))
+    with pytest.raises(ValueError, match="Positionen"):
+        core.invoice_export_data(conn, cfg, inv["id"])
+
+
+def test_invoice_export_rejects_inconsistent_line(conn, cfg, customer, make_invoice):
+    inv = make_invoice(customer=customer)
+    conn.execute("UPDATE invoice_items SET quantity = 2 WHERE invoice_id = ?", (inv["id"],))
+    with pytest.raises(ValueError, match="Menge und Einzelpreis"):
+        core.invoice_export_data(conn, cfg, inv["id"])
