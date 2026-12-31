@@ -298,3 +298,26 @@ def test_einvoice_original_cannot_be_replaced(conn, cfg, einvoices):
         with pytest.raises(ValueError, match="Original"):
             core.regenerate_invoice_pdf(conn, cfg, invoice["id"])
         assert core.abs_pfad(invoice["pdf_path"]).read_bytes() == raw
+
+
+def test_einvoice_rejects_conflicting_cii_line_amounts(conn, cfg, einvoices):
+    ubl, cii, _, _ = einvoices
+    for marker, field in [
+        (b"<r:ApplicableTradeTax>", b"<r:CalculatedAmount>1</r:CalculatedAmount>"),
+        (b"<r:ApplicableTradeTax>", b"<r:BasisAmount>1</r:BasisAmount>"),
+        (b"<r:SpecifiedTradeSettlementLineMonetarySummation>", b"<r:TaxTotalAmount>1</r:TaxTotalAmount>"),
+        (b"<r:SpecifiedTradeSettlementLineMonetarySummation>", b"<r:GrandTotalAmount>201</r:GrandTotalAmount>"),
+    ]:
+        with pytest.raises(ValueError):
+            core.import_einvoice(conn, cfg, cii.replace(marker, marker + field, 1))
+    assert not core.list_invoices(conn)
+
+
+def test_einvoice_rejects_malformed_or_unrepresentable_service_dates(conn, einvoices):
+    ubl, cii, _, _ = einvoices
+    delivery = b"<a:Delivery><b:ActualDeliveryDate>2026-03-15</b:ActualDeliveryDate></a:Delivery>"
+    for raw in (ubl.replace(b"<a:TaxTotal>", delivery + b"<a:TaxTotal>"),
+                cii.replace(b">20260301<", b">20260301<r:Extra/><"),
+                ubl.replace(b"<b:StartDate>2026-01-01</b:StartDate>", b"")):
+        with pytest.raises(ValueError):
+            core.read_einvoice(conn, raw)

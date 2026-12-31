@@ -119,7 +119,7 @@ def ubl_date(node, path, optional=False):
         raise ValueError("Ungültiges Rechnungsdatum.") from None
 
 
-def service_period(header, lines, cii=False):
+def service_period(header, lines, delivery, cii=False):
     def period(node):
         node = one(node, "r:BillingSpecifiedPeriod" if cii else "a:InvoicePeriod", True)
         if node is None:
@@ -128,8 +128,8 @@ def service_period(header, lines, cii=False):
             dates = cii_date(node, "r:StartDateTime", True), cii_date(node, "r:EndDateTime", True)
         else:
             dates = ubl_date(node, "b:StartDate", True), ubl_date(node, "b:EndDate", True)
-        if not any(dates):
-            raise ValueError(INVALID)
+        if not dates[0]:
+            raise ValueError("Für den Leistungszeitraum fehlt das Anfangsdatum.")
         return dates
 
     common = period(header)
@@ -138,7 +138,10 @@ def service_period(header, lines, cii=False):
         periods.add(common)
     if len(periods) > 1:
         raise ValueError("Alle Positionen müssen denselben Leistungszeitraum wie die Rechnung haben.")
-    return common or next(iter(periods), None) or (None, None)
+    start, end = common or next(iter(periods), None) or (None, None)
+    if start and delivery and delivery not in (start, end):
+        raise ValueError("Ein separates Lieferdatum neben dem Leistungszeitraum wird nicht unterstützt.")
+    return start or delivery, end
 
 
 def read_ubl(root):
@@ -154,13 +157,14 @@ def read_ubl(root):
         if one(totals, "b:" + key, True) is not None:
             require(amount(totals, "b:" + key) == 0)
     lines = root.findall("a:InvoiceLine", NS)
-    start, end = service_period(root, lines)
+    delivery = ubl_date(root, "a:Delivery/b:ActualDeliveryDate", True)
+    start, end = service_period(root, lines, delivery)
     items = [item(one(line, "a:Item"), one(line, "a:Price"), one(line, "b:InvoicedQuantity"),
                   one(line, "a:Item/a:ClassifiedTaxCategory"), amount(line, "b:LineExtensionAmount"))
              for line in lines]
     return dict(number=text(root, "b:ID"), issue_date=ubl_date(root, "b:IssueDate"),
                 due_date=ubl_date(root, "b:DueDate"),
-                service_from=start or ubl_date(root, "a:Delivery/b:ActualDeliveryDate", True),
+                service_from=start,
                 service_to=end,
                 issuer=party(one(root, "a:AccountingSupplierParty/a:Party")),
                 customer=party(one(root, "a:AccountingCustomerParty/a:Party")), items=items,
@@ -171,11 +175,12 @@ def read_ubl(root):
 
 
 def cii_date(node, path, optional=False):
-    field = one(node, path + "/u:DateTimeString", optional)
-    if field is None:
+    container = one(node, path, optional)
+    if container is None:
         return None
+    field = one(container, "u:DateTimeString")
     try:
-        if field.get("format") != "102" or not re.fullmatch("[0-9]{8}", field.text or ""):
+        if len(container) != 1 or len(field) or field.get("format") != "102" or not re.fullmatch("[0-9]{8}", field.text or ""):
             raise ValueError
         return datetime.strptime(field.text, "%Y%m%d").date().isoformat()
     except ValueError:
@@ -200,16 +205,24 @@ def read_cii(root):
     for line in trade.findall("r:IncludedSupplyChainTradeLineItem", NS):
         detail = one(line, "r:SpecifiedLineTradeSettlement")
         details.append(detail)
-        items.append(item(one(line, "r:SpecifiedTradeProduct"),
-                          one(line, "r:SpecifiedLineTradeAgreement/r:NetPriceProductTradePrice"),
-                          one(line, "r:SpecifiedLineTradeDelivery/r:BilledQuantity"),
-                          one(detail, "r:ApplicableTradeTax"),
-                          amount(detail, "r:SpecifiedTradeSettlementLineMonetarySummation/r:LineTotalAmount"), True))
-    start, end = service_period(settlement, details, cii=True)
+        tax_line = one(detail, "r:ApplicableTradeTax")
+        summary = one(detail, "r:SpecifiedTradeSettlementLineMonetarySummation")
+        entry = item(one(line, "r:SpecifiedTradeProduct"),
+                     one(line, "r:SpecifiedLineTradeAgreement/r:NetPriceProductTradePrice"),
+                     one(line, "r:SpecifiedLineTradeDelivery/r:BilledQuantity"),
+                     tax_line, amount(summary, "r:LineTotalAmount"), True)
+        for node, tag, key in ((tax_line, "r:BasisAmount", "basis"),
+                               (tax_line, "r:CalculatedAmount", "calculated_vat"),
+                               (summary, "r:TaxTotalAmount", "total_vat"),
+                               (summary, "r:GrandTotalAmount", "gross")):
+            if one(node, tag, True) is not None:
+                entry[key] = amount(node, tag)
+        items.append(entry)
+    delivery = cii_date(trade, "r:ApplicableHeaderTradeDelivery/r:ActualDeliverySupplyChainEvent/r:OccurrenceDateTime", True)
+    start, end = service_period(settlement, details, delivery, cii=True)
     return dict(number=text(doc, "r:ID"), issue_date=cii_date(doc, "r:IssueDateTime"),
                 due_date=cii_date(settlement, "r:SpecifiedTradePaymentTerms/r:DueDateDateTime"),
-                service_from=start or cii_date(
-                    trade, "r:ApplicableHeaderTradeDelivery/r:ActualDeliverySupplyChainEvent/r:OccurrenceDateTime", True),
+                service_from=start,
                 service_to=end,
                 issuer=party(one(parties, "r:SellerTradeParty"), True),
                 customer=party(one(parties, "r:BuyerTradeParty"), True), items=items,

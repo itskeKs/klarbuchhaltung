@@ -1524,7 +1524,7 @@ def read_einvoice(conn, raw):
     _guard_open_period(inv["issue_date"], "Import")
     if home_currency() != "EUR":
         raise ValueError("Der Import ist nur bei EUR als Hauswährung möglich.")
-    inv["service_from"] = inv["service_from"] or inv["service_to"] or inv["issue_date"]
+    inv["service_from"] = inv["service_from"] or inv["issue_date"]
     if inv["service_to"] and inv["service_from"] > inv["service_to"]:
         raise ValueError("Ungültiger Leistungszeitraum.")
     if not inv["items"]:
@@ -1532,6 +1532,11 @@ def read_einvoice(conn, raw):
     for line in inv["items"]:
         if line["quantity"] <= 0 or money(line["quantity"] * line["unit_price"]) != line["line_net"]:
             raise ValueError("Menge, Einzelpreis und Positionsbetrag stimmen nicht überein.")
+        net = line["line_net"]
+        vat = money(net * line["vat_rate"] / 100)
+        for key, expected in (("basis", net), ("calculated_vat", vat), ("total_vat", vat), ("gross", net + vat)):
+            if line.get(key, expected) != expected:
+                raise ValueError("Netto, USt. und Brutto der Rechnungsposition stimmen nicht überein.")
         if any(Decimal(str(float(line[key]))) != line[key] for key in ("quantity", "unit_price")):
             raise ValueError("Menge oder Einzelpreis kann nicht genau gespeichert werden.")
     net = sum(line["line_net"] for line in inv["items"])
