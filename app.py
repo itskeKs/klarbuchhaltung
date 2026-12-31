@@ -277,7 +277,7 @@ def invoices():
             subject, body = _email_texts(item["customer_name"], item["number"], _eur(item["gross"]),
                                          core.de_date(item["due_date"]))
             mail_drafts[item["id"]] = (customer_emails.get(item["customer_id"], ""), subject, body)
-    return render_template("invoices.html", mail_drafts=mail_drafts, active="invoices", tab=tab, direction=direction,
+    return render_template("invoices.html", is_einvoice=core.is_einvoice, mail_drafts=mail_drafts, active="invoices", tab=tab, direction=direction,
                            year=year, years=years, rows=rows, dirs=dirs,
                            customers=custs, today=date.today().isoformat(),
                            cust_invoices={c["id"]: core.list_customer_invoices(conn, c["id"])

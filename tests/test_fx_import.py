@@ -267,3 +267,22 @@ def test_einvoice_closed_period_and_storage_failure(conn, cfg, einvoices, monkey
         core.import_einvoice(conn, cfg, ubl.replace(b"2026-02-01", b"2026-03-01"))
     assert not core.list_invoices(conn)
     assert not conn.execute("SELECT * FROM invoice_items").fetchall()
+
+
+def test_einvoice_line_service_periods(conn, cfg, einvoices):
+    ubl, cii, _, _ = einvoices
+    period = ubl[ubl.index(b"<a:InvoicePeriod>"):ubl.index(b"</a:InvoicePeriod>") + len(b"</a:InvoicePeriod>")]
+    line_only = ubl.replace(period, b"").replace(b"<a:Item>", period + b"<a:Item>")
+    cii_period = (b"<r:BillingSpecifiedPeriod>"
+                  b'<r:StartDateTime><u:DateTimeString format="102">20260101</u:DateTimeString></r:StartDateTime>'
+                  b'<r:EndDateTime><u:DateTimeString format="102">20260131</u:DateTimeString></r:EndDateTime>'
+                  b"</r:BillingSpecifiedPeriod>")
+    marker = b"<r:SpecifiedTradeSettlementLineMonetarySummation>"
+    cii = cii.replace(marker, cii_period + marker)
+    conflicting = ubl.replace(b"<a:Item>", period.replace(b"01-01", b"01-10") + b"<a:Item>")
+    with pytest.raises(ValueError, match="Leistungszeitraum"):
+        core.import_einvoice(conn, cfg, conflicting)
+    assert not core.list_invoices(conn)
+    for raw in (line_only, cii):
+        for row in (core.read_einvoice(conn, raw), core.import_einvoice(conn, cfg, raw)):
+            assert (row["service_from"], row["service_to"]) == ("2026-01-01", "2026-01-31")

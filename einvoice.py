@@ -119,6 +119,28 @@ def ubl_date(node, path, optional=False):
         raise ValueError("Ungültiges Rechnungsdatum.") from None
 
 
+def service_period(header, lines, cii=False):
+    def period(node):
+        node = one(node, "r:BillingSpecifiedPeriod" if cii else "a:InvoicePeriod", True)
+        if node is None:
+            return None
+        if cii:
+            dates = cii_date(node, "r:StartDateTime", True), cii_date(node, "r:EndDateTime", True)
+        else:
+            dates = ubl_date(node, "b:StartDate", True), ubl_date(node, "b:EndDate", True)
+        if not any(dates):
+            raise ValueError(INVALID)
+        return dates
+
+    common = period(header)
+    periods = {period(line) or common for line in lines}
+    if common:
+        periods.add(common)
+    if len(periods) > 1:
+        raise ValueError("Alle Positionen müssen denselben Leistungszeitraum wie die Rechnung haben.")
+    return common or next(iter(periods), None) or (None, None)
+
+
 def read_ubl(root):
     require(text(root, "b:InvoiceTypeCode") == "380" and text(root, "b:DocumentCurrencyCode") == "EUR")
     if not XRECHNUNG.fullmatch(text(root, "b:CustomizationID")):
@@ -131,14 +153,15 @@ def read_ubl(root):
     for key in ("PrepaidAmount", "PayableRoundingAmount", "AllowanceTotalAmount", "ChargeTotalAmount"):
         if one(totals, "b:" + key, True) is not None:
             require(amount(totals, "b:" + key) == 0)
+    lines = root.findall("a:InvoiceLine", NS)
+    start, end = service_period(root, lines)
     items = [item(one(line, "a:Item"), one(line, "a:Price"), one(line, "b:InvoicedQuantity"),
                   one(line, "a:Item/a:ClassifiedTaxCategory"), amount(line, "b:LineExtensionAmount"))
-             for line in root.findall("a:InvoiceLine", NS)]
+             for line in lines]
     return dict(number=text(root, "b:ID"), issue_date=ubl_date(root, "b:IssueDate"),
                 due_date=ubl_date(root, "b:DueDate"),
-                service_from=ubl_date(root, "a:InvoicePeriod/b:StartDate", True)
-                or ubl_date(root, "a:Delivery/b:ActualDeliveryDate", True),
-                service_to=ubl_date(root, "a:InvoicePeriod/b:EndDate", True),
+                service_from=start or ubl_date(root, "a:Delivery/b:ActualDeliveryDate", True),
+                service_to=end,
                 issuer=party(one(root, "a:AccountingSupplierParty/a:Party")),
                 customer=party(one(root, "a:AccountingCustomerParty/a:Party")), items=items,
                 nets=[amount(totals, "b:LineExtensionAmount"), amount(totals, "b:TaxExclusiveAmount"),
@@ -173,18 +196,21 @@ def read_cii(root):
         if one(totals, "r:" + key, True) is not None:
             require(amount(totals, "r:" + key) == 0)
     items = []
+    details = []
     for line in trade.findall("r:IncludedSupplyChainTradeLineItem", NS):
         detail = one(line, "r:SpecifiedLineTradeSettlement")
+        details.append(detail)
         items.append(item(one(line, "r:SpecifiedTradeProduct"),
                           one(line, "r:SpecifiedLineTradeAgreement/r:NetPriceProductTradePrice"),
                           one(line, "r:SpecifiedLineTradeDelivery/r:BilledQuantity"),
                           one(detail, "r:ApplicableTradeTax"),
                           amount(detail, "r:SpecifiedTradeSettlementLineMonetarySummation/r:LineTotalAmount"), True))
+    start, end = service_period(settlement, details, cii=True)
     return dict(number=text(doc, "r:ID"), issue_date=cii_date(doc, "r:IssueDateTime"),
                 due_date=cii_date(settlement, "r:SpecifiedTradePaymentTerms/r:DueDateDateTime"),
-                service_from=cii_date(settlement, "r:BillingSpecifiedPeriod/r:StartDateTime", True)
-                or cii_date(trade, "r:ApplicableHeaderTradeDelivery/r:ActualDeliverySupplyChainEvent/r:OccurrenceDateTime", True),
-                service_to=cii_date(settlement, "r:BillingSpecifiedPeriod/r:EndDateTime", True),
+                service_from=start or cii_date(
+                    trade, "r:ApplicableHeaderTradeDelivery/r:ActualDeliverySupplyChainEvent/r:OccurrenceDateTime", True),
+                service_to=end,
                 issuer=party(one(parties, "r:SellerTradeParty"), True),
                 customer=party(one(parties, "r:BuyerTradeParty"), True), items=items,
                 nets=[amount(totals, "r:LineTotalAmount"), amount(totals, "r:TaxBasisTotalAmount"),

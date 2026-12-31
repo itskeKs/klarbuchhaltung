@@ -487,3 +487,10 @@ def test_einvoice_preserves_separate_building_number(client, conn, einvoices):
     client.post("/import", data={"file": (io.BytesIO(raw), "test.xml"), "confirm": hashlib.sha256(raw).hexdigest()})
     inv, = core.list_invoices(conn)
     assert "Testweg 6" in inv["customer_address"] and "Testweg 6" in inv["notes"]
+
+
+def test_einvoice_details_use_original_issuer(client, conn, einvoices):
+    for raw in (einvoices[0], einvoices[2]):
+        core.import_einvoice(conn, core.load_config(), raw)
+    page = client.get("/invoices?dir=out&year=2026").get_data(as_text=True)
+    assert page.count('data-issuer="Testfirma\nTestweg 1\n10115 Berlin\nDeutschland"') == 2

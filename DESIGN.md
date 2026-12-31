@@ -134,5 +134,6 @@ On **Import**, keep the CSV template and SumUp upload separate from **E-Rechnung
 **Rechnung prüfen** shows the issuer and customer, invoice number, issue and due dates,
 service period, individual items, net, VAT and gross before any write. Changing the file
 clears the preview. **Als offen importieren** leads to the outgoing year folder.
+The **Von** field shows the issuer from the imported document.
 The invoice action downloads an XML original or opens the original PDF. Offer a PDF
 email draft only for the latter.

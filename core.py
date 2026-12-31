@@ -5743,9 +5743,13 @@ def vat_annual(conn, cfg, year: int) -> dict:
     return fig
 
 
+def is_einvoice(inv):
+    return bool(inv and Path(inv["pdf_path"] or "").name.startswith("E-Rechnung-"))
+
+
 def set_invoice_pdf(conn, invoice_id: int, data: bytes, filename: str = "") -> "Path":
     inv = get_invoice(conn, invoice_id)
-    if inv and Path(inv["pdf_path"] or "").name.startswith("E-Rechnung-"):
+    if is_einvoice(inv):
         raise ValueError("Das Original einer E-Rechnung kann nicht ersetzt werden.")
     dest = beleg_dir("ausgang", inv["paid_date"] or inv["issue_date"]) / f"Invoice-{inv['number']}.pdf"
     dest.write_bytes(data)
@@ -5757,7 +5761,7 @@ def set_invoice_pdf(conn, invoice_id: int, data: bytes, filename: str = "") -> "
 def regenerate_invoice_pdf(conn, cfg, invoice_id: int) -> "Path":
     """PDF einer bestehenden Rechnung neu erzeugen (z. B. nach geändertem Briefkopf)."""
     inv = get_invoice(conn, invoice_id)
-    if inv and Path(inv["pdf_path"] or "").name.startswith("E-Rechnung-"):
+    if is_einvoice(inv):
         raise ValueError("Das Original einer E-Rechnung kann nicht ersetzt werden.")
     if not inv:
         raise ValueError("Rechnung nicht gefunden.")

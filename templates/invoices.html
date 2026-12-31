@@ -136,6 +136,7 @@
   <div class="inv-row" data-xml="{{ '1' if xml else '' }}" data-paid="{{ '1' if i['paid_date'] else '0' }}"
        style="display:grid;grid-template-columns:var(--record-columns,120px minmax(0,1fr) 170px 130px 44px 32px);align-items:center;gap:16px;padding:14px 20px;border-bottom:1px solid var(--line-3);cursor:pointer"
        onclick="openInv(this)"
+       {% if is_einvoice(i) %}data-issuer="{{ i['notes'] }}"{% endif %}
        data-no="{{ i['number'] }}" data-client="{{ i['customer_name'] }}" data-addr="{{ (i['customer_address'] or '')|replace(';', ', ') }}"
        data-vatid="{{ i['customer_vat_id'] or '' }}" data-issued="{{ i['issue_date']|de_date }}" data-due="{{ (i['paid_date'] or i['issue_date'])|de_date }}"
        data-net="{{ i['net']|eur }}" data-vatamt="{{ (i['gross']-i['net'])|eur }}" data-gross="{{ i['gross']|eur }}"
@@ -197,8 +198,8 @@
         <button class="iconbtn" onclick="closeModal('inv-modal')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
       <div class="row" style="justify-content:space-between;gap:24px;margin-bottom:20px;align-items:flex-start">
-        <div><div class="muted" style="font-size:11px;margin-bottom:4px">Von</div><div style="font-size:14px;font-weight:600">{{ biz_name }}</div><div class="muted" style="font-size:13px">{{ biz_place }}</div></div>
-        <div style="text-align:right;max-width:250px"><div class="muted" style="font-size:11px;margin-bottom:4px">An</div><div id="im-client" style="font-size:14px;font-weight:600"></div><div class="muted" id="im-addr" style="font-size:13px"></div><div class="num muted" id="im-vatid" style="font-size:12px;margin-top:3px"></div></div>
+        <div style="flex:1;min-width:0"><div class="muted" style="font-size:11px;margin-bottom:4px">Von</div><div id="im-issuer" style="font-size:14px;font-weight:600;overflow-wrap:anywhere"></div><div id="im-place" class="muted" style="font-size:13px;white-space:pre-line;overflow-wrap:anywhere"></div></div>
+        <div style="text-align:right;max-width:250px;flex:1;min-width:0;overflow-wrap:anywhere"><div class="muted" style="font-size:11px;margin-bottom:4px">An</div><div id="im-client" style="font-size:14px;font-weight:600"></div><div class="muted" id="im-addr" style="font-size:13px"></div><div class="num muted" id="im-vatid" style="font-size:12px;margin-top:3px"></div></div>
       </div>
       <div class="row" style="justify-content:space-between;font-size:12.5px;color:var(--ink-3);border-top:1px solid var(--line-3);padding-top:14px;margin-bottom:14px"><span id="im-issued"></span><span id="im-status-pill"></span></div>
       <div class="stack" style="gap:7px;border-top:1px solid var(--line-3);padding-top:14px">
@@ -323,6 +324,9 @@
     openModal('cn-modal'); setTimeout(()=>{ inp.focus(); inp.select(); },40); }
   function openInv(r){ const d=r.dataset;
     document.getElementById('im-no').textContent='#'+d.no;
+    const [issuer, ...address] = d.issuer ? d.issuer.split('\n') : [{{ biz_name|tojson }}, {{ biz_place|tojson }}];
+    document.getElementById('im-issuer').textContent=issuer;
+    document.getElementById('im-place').textContent=address.join('\n');
     document.getElementById('im-client').textContent=d.client;
     document.getElementById('im-addr').textContent=d.addr;
     document.getElementById('im-vatid').textContent=d.vatid;
