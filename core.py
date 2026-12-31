@@ -5158,6 +5158,7 @@ def _import_sumup(conn, cfg, reader, render):
     result = {"created": [], "skipped": [], "errors": []}
     rows = [(reader.line_num, row) for row in reader]
     paid_customers = defaultdict(set)
+    payments = defaultdict(set)
     for _, row in rows:
         if (row.get("Zahlungsstatus") or "").strip() == "Vollständig bezahlt":
             paid_customers[(row.get("Rechnungsnr.") or "").strip()].add((row.get("Kunde") or "").strip())
@@ -5210,6 +5211,8 @@ def _import_sumup(conn, cfg, reader, render):
                 paid = _parse_date_any(parts[2])
             elif status != "Unbezahlt" or payment:
                 raise ValueError("Zahlungsstatus prüfen. Nur „Unbezahlt“ ohne Zahlung oder „Vollständig bezahlt“ möglich.")
+            if paid or number in paid_customers:
+                payments[number].add((paid, gross))
             _guard_open_period(issue, "Rechnungsimport")
             _guard_open_period(paid, "Zahlungsimport")
             customer = resolve_or_create_customer(conn, fields["Kunde"], "", None)
@@ -5225,6 +5228,8 @@ def _import_sumup(conn, cfg, reader, render):
     references = {key: _payment_references(group) for key, group in candidates.items()}
     for number, customer, issue, due, item, paid, gross in pending:
         try:
+            if len(payments[number]) > 1:
+                raise ValueError("Abweichende Zahlungen für dieselbe Rechnungsnummer. Bitte die Zahlungen prüfen.")
             create_invoice(conn, cfg, customer=customer, kind="domestic", issue_date=issue,
                            service_from=issue, service_to=None, items=[item], number=number,
                            paid_date=paid, imported_due_date=due, render=render,

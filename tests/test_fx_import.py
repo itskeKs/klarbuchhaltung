@@ -569,3 +569,29 @@ def test_paid_klar_rejects_conflicting_lines(conn, cfg, conflict):
     assert result["errors"] and not result["created"]
     assert core.get_transaction(conn, tid)["invoice_id"] is None
     assert core.euer(conn, cfg, "2026-10-01", "2026-10-31")["betriebseinnahmen"] == 119
+
+
+@pytest.mark.parametrize("difference", ["date", "amount", "status", "none"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_sumup_repeated_number_requires_consistent_payment(conn, cfg, sumup_csv, difference, reverse):
+    header, paid, _ = sumup_csv.splitlines()
+    other = paid
+    if difference == "date":
+        other = paid.replace("2026-10-10", "2026-10-15")
+    elif difference == "amount":
+        other = paid.replace("100,00;19,00;119,00", "200,00;38,00;238,00").replace("119.00", "238.00")
+    elif difference == "status":
+        other = paid.split("Vollständig bezahlt")[0] + "Unbezahlt;;Müller GmbH;1;;;DE;DE;Inland"
+    rows = [other, paid] if reverse else [paid, other]
+    tid = direct_receipt(conn, "TEST-001 Müller GmbH")
+    for attempt in range(2):
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+        if difference == "none":
+            assert not result["errors"] and len(result["skipped"]) == 1 + attempt
+            assert core.get_transaction(conn, tid)["invoice_id"] is not None
+        else:
+            assert len(result["errors"]) == 2 and not result["created"]
+            assert core.get_invoice_by_number(conn, "TEST-001") is None
+            assert core.get_transaction(conn, tid)["invoice_id"] is None
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["betriebseinnahmen"], report["umsatz_ust"]) == (119, 19)
