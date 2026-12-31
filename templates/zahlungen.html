@@ -20,7 +20,7 @@
   </div>
 </div>
 
-<div class="grid-3" style="margin-bottom:18px">
+<div id="tx-summary" class="grid-3" style="margin-bottom:18px">
   <div class="stat" style="padding:16px 18px">
     <div class="row" style="gap:7px;font-size:12.5px;font-weight:600;color:var(--ink-3)"><span style="width:8px;height:8px;border-radius:2px;background:var(--accent)"></span>Geldeingang</div>
     <div class="disp" style="font-weight:700;font-size:26px;margin-top:8px;color:var(--green-deep)">{{ summary.money_in|eur }}</div>
@@ -212,7 +212,7 @@
   <div class="modal" style="width:min(600px,94vw){% if not hosted %};overflow:visible{% endif %}">
     <div class="modal__head"><div><h2>Buchungssatz zuweisen</h2><div class="muted" id="ef-txn" style="font-size:13px;margin-top:3px"></div></div>
       <button class="iconbtn" type="button" onclick="closeModal('edit-modal')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>
-    <form id="edit-form" method="post" onsubmit="return bsSubmit()">
+    <form id="edit-form" method="post" onsubmit="return bsSubmit(this)">
       <input type="hidden" name="back" value="all">
       <input type="hidden" name="action" id="ef-action">
       <input type="hidden" name="category" id="ef-category">
@@ -519,7 +519,7 @@
     document.getElementById('edit-form').submit();
   }
   {% endif %}
-  function bsSubmit(){ let action;
+  function bsSubmit(form){ let action;
     if(bsSeg==='expense'){
       action='expense';
       if(!document.getElementById('ef-category').value){ klarAlert('Bitte ein SKR-Konto wählen.'); return false; }
@@ -533,11 +533,55 @@
       {% endif %}
     }
     else { action='privatentnahme'; }
-    document.getElementById('ef-action').value=action; return true; }
+    document.getElementById('ef-action').value=action;
+    if(!form.dataset.assign) return true;
+    saveAssignment(form);
+    return false;
+  }
+  async function saveAssignment(form){
+    const submit = form.querySelector('button[type="submit"]');
+    if(submit.disabled) return;
+    submit.disabled = true;
+    try {
+      const url = new URL(form.getAttribute('action'), location.href);
+      url.searchParams.set('p', {{ p|tojson }});
+      const response = await fetch(url, {method: 'POST', body: new FormData(form), mode: 'same-origin'});
+      if(!response.ok || new URL(response.url).pathname !== location.pathname) throw new Error();
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const message = page.querySelector('main > .kl-flash');
+      if(message?.classList.contains('error')){
+        klarAlert(message.textContent);
+        return;
+      }
+      if(!message?.classList.contains('ok')) throw new Error();
+
+      // The ledger may replace a bank row with an expense, invoice or derived entry.
+      const selected = new Set([...document.querySelectorAll('.txcheck:checked')].map(box => box.value));
+      selected.delete(form.dataset.assign);
+      for(const selector of ['.kl-pagehead .sub', '#tx-summary', '#tx-list', '#ef-inv-panel']){
+        document.querySelector(selector).replaceWith(page.querySelector(selector));
+      }
+      document.querySelectorAll('.txcheck').forEach(box => box.checked = selected.has(box.value));
+      txBulk();
+      txFilter();
+      closeModal('edit-modal');
+      document.querySelectorAll('main > .kl-flash').forEach(old => old.remove());
+      message.setAttribute('role', 'status');
+      document.querySelector('.kl-pagehead').before(message);
+      document.querySelector('.chip--active').focus({preventScroll: true});
+    } catch {
+      klarAlert('Speichern konnte nicht bestätigt werden. Bitte lade die Zahlungen neu und prüfe die Zuordnung.');
+    } finally {
+      submit.disabled = false;
+    }
+  }
   function openEdit(el){ const d=el.dataset;
     const editingExpense = d.kind === 'expense';
-    document.getElementById('edit-form').action = editingExpense
-      ? '/expenses/'+d.eid+'/update' : '/zahlungen/tx/'+d.tid+'/set';
+    const form = document.getElementById('edit-form');
+    if(form.querySelector('button[type="submit"]').disabled) return;
+    form.dataset.assign = el.closest('.tx-item').dataset.uncat === '1' ? d.tid : '';
+    form.setAttribute('action', editingExpense
+      ? '/expenses/'+d.eid+'/update' : '/zahlungen/tx/'+d.tid+'/set');
     document.getElementById('ef-txn').textContent=d.title||'';
     window._efIncome = d.income==='1';
     window._efDirectIncome = window._efIncome && d.eur==='1';                 // Eingang? -> „Betriebsausgabe" = Erstattung

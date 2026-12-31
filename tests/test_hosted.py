@@ -191,6 +191,22 @@ def test_hosted_manual_payment_submits_csrf_and_saves_cash(sandbox, monkeypatch,
     assert [tuple(row) for row in rows] == [("Manual receipt", 17, "Kasse")]
 
 
+ASSIGNMENT_PROBE = """<iframe src="/zahlungen" width="360" height="740"></iframe><pre></pre><script>
+        const frame = document.querySelector('iframe');
+        const report = (...values) => document.querySelector('pre').textContent = JSON.stringify(values);
+        function afterAssignment(callback) {
+          const doc = frame.contentDocument;
+          const list = doc.querySelector('#tx-list');
+          const observer = new MutationObserver(() => {
+            if (list.isConnected) return;
+            observer.disconnect();
+            callback();
+          });
+          observer.observe(list.parentElement, {childList:true});
+        }
+"""
+
+
 @pytest.mark.parametrize("gross, number, account, rate, net, vat", [
     (60, "4530", "4530 - Laufende Kfz-Betriebskosten", 0, 60, 0),
     (120, "4595", "4595 - Fremdfahrzeugkosten (Mietwagen)", 0, 120, 0),
@@ -209,9 +225,7 @@ def test_hosted_vehicle_expense_uses_selected_vat_on_save_and_reopen(
     custom_account = '4998 - Betrieb & Büro "Nord" \\ Süd'
     core.add_custom_account(custom_account)
 
-    probe = """<iframe src="/zahlungen" width="360" height="740"></iframe><pre></pre><script>
-        const frame = document.querySelector('iframe');
-        const report = (...values) => document.querySelector('pre').textContent = JSON.stringify(values);
+    probe = ASSIGNMENT_PROBE + """
         frame.onload = () => {
           const doc = frame.contentDocument;
           doc.querySelector('button[onclick="openSplit(this)"]').click();
@@ -235,13 +249,13 @@ def test_hosted_vehicle_expense_uses_selected_vat_on_save_and_reopen(
           const form = doc.querySelector('#edit-form');
           const blocked = !form.dispatchEvent(new Event('submit', {cancelable:true}));
           doc.querySelector('#ef-tax [data-k="domestic"][data-v="%d"]').click();
-          frame.onload = () => {
+          afterAssignment(() => {
             const reopened = frame.contentDocument;
             reopened.querySelector('.skrbox[data-kind="expense"]').click();
             report(selected, reopened.querySelector('#ef-category').value,
                    reopened.querySelector('#ef-vat').value, initialRate, blocked, error, custom,
                    splitOption.value, splitOption.textContent);
-          };
+          });
           doc.querySelector('#edit-form button[type=submit]').click();
         };
     </script>""" % (json.dumps(number), rate)
@@ -279,14 +293,12 @@ def test_hosted_open_payment_requires_own_vat_choice_even_with_matching_rule(
     core.create_expense_from_tx(conn, previous_id, learned_account, learned_rate, private_share=40)
     prior = dict(core.list_expenses(conn)[0])
     payment_id = core.create_manual_transaction(conn, payment_date, "Fixture Fuel", -60)
-    probe = """<iframe src="/zahlungen" width="360" height="740"></iframe><pre></pre><script>
-        const frame = document.querySelector('iframe');
+    probe = ASSIGNMENT_PROBE + """
         frame.onload = () => {
           const doc = frame.contentDocument;
           const form = doc.querySelector('#edit-form');
           const detail = doc.querySelector('.tx-detail button[onclick="openEditFromDetail(this)"][data-tid="%d"]');
           const assign = detail.closest('.tx-item').querySelector('.skr-assign');
-          const report = (...values) => document.querySelector('pre').textContent = JSON.stringify(values);
           const attempts = [assign, detail].map(trigger => {
             trigger.click();
             let error;
@@ -311,7 +323,7 @@ def test_hosted_open_payment_requires_own_vat_choice_even_with_matching_rule(
             choices.find(option => option.dataset.full === '4980 - Sonstiges').click();
           }
           doc.querySelector('#ef-tax [data-v="0"]').click();
-          frame.onload = () => report(attempts, available, splitAccounts);
+          afterAssignment(() => report(attempts, available, splitAccounts));
           form.querySelector('button[type=submit]').click();
         };
     </script>""" % (payment_id, learned_rate, json.dumps(account_available))
@@ -343,8 +355,7 @@ def test_hosted_payment_account_change_requires_fresh_vat(sandbox, monkeypatch, 
     if booked:
         core.create_expense_from_tx(conn, tid, initial_account, 19)
 
-    probe = """<iframe src="/zahlungen" width="360" height="740"></iframe><pre></pre><script>
-        const frame = document.querySelector('iframe');
+    probe = ASSIGNMENT_PROBE + """
         frame.onload = () => {
           const doc = frame.contentDocument;
           const state = () => [doc.querySelector('#ef-vat').value, doc.querySelector('#ef-vatkind').value,
@@ -365,11 +376,13 @@ def test_hosted_payment_account_change_requires_fresh_vat(sandbox, monkeypatch, 
           const form = doc.querySelector('#edit-form');
           const blocked = !form.dispatchEvent(new Event('submit', {cancelable:true}));
           doc.querySelector('#ef-tax [data-v="0"]').click();
-          frame.onload = () => document.querySelector('pre').textContent = JSON.stringify([initial, same, different, blocked, error]);
+          const saved = () => report(initial, same, different, blocked, error);
+          if (%s) frame.onload = saved;
+          else afterAssignment(saved);
           form.querySelector('button[type=submit]').click();
         };
     </script>""" % (json.dumps('.skrbox[data-kind="expense"]' if booked else '.skr-assign'),
-                     json.dumps(booked), json.dumps(initial_account), json.dumps(deposit_account))
+                     json.dumps(booked), json.dumps(initial_account), json.dumps(deposit_account), json.dumps(booked))
     kind = "domestic" if booked else "rc_eu"
     assert hosted_layout_probe(sandbox, monkeypatch, probe) == [
         ["19", kind, kind], ["19", kind, kind], ["", "", None], True, "Bitte Steuer wählen.",
@@ -405,9 +418,7 @@ def test_hosted_rent_preserves_selected_account_and_vat(sandbox, monkeypatch, co
     today = date.today()
     payment_date = today.isoformat()
     core.create_manual_transaction(conn, payment_date, "Commercial rent", -1190)
-    probe = """<iframe src="/zahlungen" width="360" height="740"></iframe><pre></pre><script>
-        const frame = document.querySelector('iframe');
-        const report = (...values) => document.querySelector('pre').textContent = JSON.stringify(values);
+    probe = ASSIGNMENT_PROBE + """
         frame.onload = () => {
           const doc = frame.contentDocument;
           doc.querySelector('.skr-assign').click();
@@ -420,11 +431,11 @@ def test_hosted_rent_preserves_selected_account_and_vat(sandbox, monkeypatch, co
           if (!option) { report('missing expected account', options.map(o => o.dataset.full)); return; }
           option.click();
           doc.querySelector('#ef-tax [data-k="domestic"][data-v="%d"]').click();
-          frame.onload = () => {
+          afterAssignment(() => {
             const reopened = frame.contentDocument;
             reopened.querySelector('.skrbox[data-kind="expense"]').click();
             report(reopened.querySelector('#ef-category').value, reopened.querySelector('#ef-vat').value);
-          };
+          });
           doc.querySelector('#edit-form button[type=submit]').click();
         };
     </script>""" % (json.dumps(account), rate)
@@ -879,7 +890,9 @@ def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch):
         assert "konnte nicht zugeordnet werden" in fetch(a, "/banking").get_data(as_text=True)
         booking_url = "/zahlungen/tx/1/set"
         assert "Umsatzsteuer ohne Rechnungszuordnung" in page
-        assert post(a, booking_url, {"action": "einnahme_ust19"}, token=token_a).status_code == 302
+        booking = post(a, booking_url + "?p=all", {"action": "einnahme_ust19"}, token=token_a)
+        assert booking.status_code == 302
+        assert parse_qs(urlsplit(booking.location).query)["p"] == ["all"]
         with sqlite3.connect(tmp_path / "tenant-a" / "data" / "bookkeeping.db") as ledger:
             assert ledger.execute("SELECT category FROM transactions WHERE id=1").fetchone() == ("einnahme_ust19",)
         assert post(a, booking_url, {"action": "offen"}, token=token_a).status_code == 302

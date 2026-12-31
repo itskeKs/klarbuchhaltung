@@ -61,6 +61,10 @@ bank, account, consent expiry and last completed import. A queued sync tells the
 to reload. An expired consent directs them to connect again.
 
 **Zahlungen** uses signed amounts, German number formatting and the open payment filter.
+Saving **Buchungssatz zuweisen** refreshes the list and totals in place. Keep the period,
+search and active filter. Under **Nicht zugeordnet**, remove the assigned payment from view
+and show the empty state when no results remain. On a rejected assignment, keep the form
+open with the user's entries and show the reason.
 Submitting **Zahlung hinzufügen** once adds one payment with the chosen payment method.
 When the hosted payments card is 820 px wide or narrower, bank, expense, invoice and
 private-use rows share a compact grid. This includes landscape phones with the sidebar visible.

@@ -112,8 +112,12 @@ connect the fixture bank and wait for two imports. Choose **Jetzt synchronisiere
 Reload the banking page after each completed sync. Both report zero new transactions.
 Open **Zahlungen**. **Geldeingang** is EUR 119.00, **Geldausgang** is EUR −23.00 and
 **Netto** is EUR 96.00. **Nicht zugeordnet** shows both booked payments. Blake's list is
-empty and its net is EUR 0.00. Categorize a payment as Alex and sync again. Its category
-stays assigned. Disconnect the account. Both payments remain under **Zahlungen**.
+empty and its net is EUR 0.00. As Alex, choose **Buchungssatz zuweisen** on the EUR −23.00
+payment and save it as a business expense. At desktop width and 360 px, the page stays
+open with **Nicht zugeordnet** active, one open payment and only the EUR 119.00 receipt
+visible. Switch to **Alle** to see the new expense and the unchanged EUR 96.00 net.
+Sync again. The category stays assigned. Disconnect the account. Both payments remain
+under **Zahlungen**.
 
 For a statement totaling EUR 205.00 that proves one extra EUR 119.00 receipt
 with either of two references, find one **Kontoauszug prüfen** payment under
