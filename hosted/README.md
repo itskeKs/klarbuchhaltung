@@ -27,11 +27,26 @@ On the first sign-in, complete the setup for that tenant's bookkeeping.
 
 Start with the provisioned stack above, all three existing containers, and a current backup. On the Docker host, use `docker compose ls` to identify the existing project. Confirm the absolute secrets directory used by its gateway and tenants. Keep these values across releases.
 
+In GitHub **Settings → Rules → Rulesets**, keep both rulesets active with
+**Repository admin** as the sole bypass role, set to **Always**. The repository owner
+`itskeKs` is currently the sole administrator. Granting another user administrator access
+also grants that user the bypass.
+
+| Ruleset | Target | Restrictions |
+| --- | --- | --- |
+| `owner-only-main` | `refs/heads/main` | Updates, deletions and non-fast-forward updates (`non_fast_forward`). |
+| `owner-only-release-tags` | `refs/tags/v*` | Creation, updates and deletions. |
+
+In **Settings → Actions → General**, require approval for workflows from all external
+contributors (`all_external_contributors`) on fork pull requests.
+
 In GitHub **Settings → Environments**, restrict both environments to the `main` branch.
 Configure `production-approval` with `itskeKs` as the sole required reviewer. Allow
 self-review and disable administrator bypass. Keep this environment free of credentials.
-Store the settings below only in `production`. Remove its required reviewer only after
-the new workflow is on `main` and the approval environment is protected.
+Store the settings below only in `production`. Check that repository and organization
+secrets available to this repository contain neither deployment secret. Remove the
+`production` required reviewer only after the new workflow is on `main` and the approval
+environment is protected.
 
 Give a dedicated SSH account on the existing host access to the stack's Docker daemon. Docker daemon access is host-administrative access. Install the public key for that account and verify the server's SSH host key fingerprint through the operator console.
 
@@ -45,10 +60,17 @@ Give a dedicated SSH account on the existing host access to the stack's Docker d
 
 Merge a pull request into `main`. Each time **Tests** or **Project Kit checks** finishes successfully for a push to `main`, **Actions → Deploy hosted ledger** checks the current merge SHA and the results of both workflows. If the other workflow is still running, its completion checks again.
 
+The repository owner must trigger both the upstream push workflow
+(`github.event.workflow_run.triggering_actor.login`) and the deployment run
+(`github.triggering_actor`). Both checks compare the login with `github.repository_owner`.
+The deploy job checks both identities on both approval paths, including retries.
+The release uses the verified push SHA directly. Branch names never select a release tag. Only the `deploy` job uses the
+`production` environment and reads its deployment secrets.
+
 The workflow requires the same SHA for the triggering push, workflow checkout and current
 `main`. It deploys automatically when every first-parent commit since a verified deployment
 matches exactly one pull request merged into `main` from this repository and opened by
-GitHub user `itskeKs` (ID 24968046). The author of the pull request determines eligibility.
+GitHub user `itskeKs` (ID 24968046). The pull request author determines the approval path.
 
 The workflow searches up to 30 commits and the 50 most recent successful deployment runs.
 It checks the run title and SHA, the successful deploy job and the successful **Update and
@@ -67,7 +89,7 @@ For the first live check, compare the SHA in the run summary with the merge comm
 
 ### Failed or superseded runs
 
-- **Checks missing, failed or cancelled.** Inspect the two push runs for that exact SHA. Re-run a failed or cancelled push workflow after fixing the cause. Completion checks both results again. A missing push run prevents release, and a superseded revision skips the update.
+- **Checks missing, failed or cancelled.** Inspect the two push runs for that exact SHA. The owner can re-run a failed or cancelled push workflow after fixing the cause. Completion checks both results again. A missing push run prevents release, and a superseded revision skips the update.
 - **Approval missing or rejected.** Inspect the environment protection rules and review history for this run. If GitHub created an unprotected environment automatically, restore the required reviewer before retrying. The deployment requires a recorded approval from `itskeKs` for `production-approval`.
 - **Connection, build or mount check failed.** Check the pinned SSH host key, environment settings, Docker access and the existing mounts. Correct the cause and retry the current merge's run. Keep the provisioned secrets and named volumes in place.
 - **Update or verification failed.** Some containers may already be on the new revision. On the host, inspect `docker compose -f compose.hosted.yml ps` under the original project and environment, then check the public login page and the affected service logs privately. Retry once the cause is corrected. For a code rollback, merge a revert so its own checked SHA deploys. Consult the backup procedure below before any data recovery.
