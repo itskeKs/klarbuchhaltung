@@ -363,3 +363,17 @@ def test_einvoice_rejects_conflicting_cii_price_before_discount(conn, cfg, einvo
         core.import_einvoice(conn, cfg, einvoices[1].replace(marker, gross + marker))
     assert not core.list_invoices(conn)
     assert not list(core.DOC_DIR.rglob("*.*"))
+
+
+def test_einvoice_rejects_partial_balances_before_creating_open_invoice(conn, cfg, einvoices):
+    ubl, cii, _, _ = einvoices
+    marker = b"</r:LineTotalAmount>"
+    prepaid = b"<r:TotalPrepaidAmount>10</r:TotalPrepaidAmount><r:DuePayableAmount>228</r:DuePayableAmount>"
+    payment = b'<a:PrepaidPayment><b:PaidAmount currencyID="EUR">10</b:PaidAmount></a:PrepaidPayment>'
+    for raw in (cii.replace(marker, marker + prepaid, 1),
+                cii.replace(marker, marker + b"<r:DuePayableAmount>228</r:DuePayableAmount>", 1),
+                ubl.replace(b"<a:TaxTotal>", payment + b"<a:TaxTotal>")):
+        with pytest.raises(ValueError):
+            core.import_einvoice(conn, cfg, raw)
+    assert not core.list_invoices(conn)
+    assert not list(core.DOC_DIR.rglob("*.*"))

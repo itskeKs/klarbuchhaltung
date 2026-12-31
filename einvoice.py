@@ -149,6 +149,8 @@ def read_ubl(root):
     if not XRECHNUNG.fullmatch(text(root, "b:CustomizationID")):
         raise ValueError("Bitte eine XRechnung im UBL-Format wählen.")
     require(not root.findall(".//a:AllowanceCharge", NS))
+    if root.findall(".//a:PrepaidPayment", NS):
+        raise ValueError("Nur vollständig offene Rechnungen ohne Vorauszahlungen werden unterstützt.")
     tax = one(root, "a:TaxTotal")
     sub = one(tax, "a:TaxSubtotal")
     check_tax(one(sub, "a:TaxCategory"), False)
@@ -197,6 +199,12 @@ def cii_date(node, path, optional=False):
         raise ValueError("Ungültiges Rechnungsdatum.") from None
 
 
+def check_cii_balance(summary):
+    for key in ("TotalPrepaidAmount", "RoundingAmount", "AllowanceTotalAmount", "ChargeTotalAmount"):
+        if one(summary, "r:" + key, True) is not None and amount(summary, "r:" + key) != 0:
+            raise ValueError("Nur vollständig offene Rechnungen ohne Vorauszahlungen oder Anpassungen werden unterstützt.")
+
+
 def read_cii(root):
     doc = one(root, "x:ExchangedDocument")
     trade = one(root, "x:SupplyChainTradeTransaction")
@@ -208,9 +216,7 @@ def read_cii(root):
     tax = one(settlement, "r:ApplicableTradeTax")
     check_tax(tax, True)
     totals = one(settlement, "r:SpecifiedTradeSettlementHeaderMonetarySummation")
-    for key in ("TotalPrepaidAmount", "RoundingAmount", "AllowanceTotalAmount", "ChargeTotalAmount"):
-        if one(totals, "r:" + key, True) is not None:
-            require(amount(totals, "r:" + key) == 0)
+    check_cii_balance(totals)
     items = []
     details = []
     for line in trade.findall("r:IncludedSupplyChainTradeLineItem", NS):
@@ -221,9 +227,9 @@ def read_cii(root):
         if one(summary, "r:TaxBasisTotalAmount", True) is not None:
             if amount(summary, "r:TaxBasisTotalAmount") != amount(summary, "r:LineTotalAmount"):
                 raise ValueError("Die Steuerbasis stimmt nicht mit dem Positionsbetrag überein.")
-        for key in ("r:ChargeTotalAmount", "r:AllowanceTotalAmount"):
-            if one(summary, key, True) is not None:
-                require(amount(summary, key) == 0)
+        check_cii_balance(summary)
+        if one(summary, "r:DuePayableAmount", True) is not None:
+            raise ValueError("Offene Beträge je Position werden nicht unterstützt.")
         entry = item(one(line, "r:SpecifiedTradeProduct"),
                      one(line, "r:SpecifiedLineTradeAgreement/r:NetPriceProductTradePrice"),
                      one(line, "r:SpecifiedLineTradeDelivery/r:BilledQuantity"),
