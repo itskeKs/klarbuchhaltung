@@ -114,3 +114,65 @@ def test_norm_kind_aliase(raw, kind):
 
 def test_norm_kind_unbekannt():
     assert core._norm_kind("mars") is None
+
+
+def test_sumup_invoice_import(conn, cfg, sumup_csv):
+    result = core.import_invoices_csv(conn, cfg, sumup_csv, render=False)
+    assert result == {"created": ["TEST-001", "TEST-002"], "skipped": [], "errors": []}
+    paid, unpaid = core.list_invoices(conn)
+    assert (paid["customer_name"], paid["issue_date"], paid["due_date"], paid["paid_date"]) == (
+        "Müller GmbH", "2026-10-01", "2026-10-31", "2026-10-10")
+    assert (unpaid["customer_name"], unpaid["issue_date"], unpaid["due_date"], unpaid["paid_date"]) == (
+        "Beispiel AG", "2026-10-02", "2027-01-14", None)
+    for invoice, amounts, description in [(paid, (100, 19, 119), "Beratung"), (unpaid, (200, 38, 238), "Wartung")]:
+        assert tuple(invoice[k] for k in ("net", "vat", "gross")) == amounts
+        item, = core.get_invoice_items(conn, invoice["id"])
+        assert (item["description"], item["vat_rate"], item["quantity"]) == (description, 19, 1)
+    again = core.import_invoices_csv(conn, cfg, sumup_csv, render=False)
+    assert len(again["skipped"]) == 2 and not again["errors"]
+    assert len(core.list_invoices(conn)) == 2
+
+
+@pytest.mark.parametrize("old,new,message", [
+    ("119,00", "119,01", "Gesamtbetrag"),
+    ("19,00;", "17,00;", "19 %"),
+    ("100,00", "100,001", "Nettobetrag"),
+    ("Vollständig bezahlt", "Teilweise bezahlt", "Zahlungsstatus"),
+    ("Vollständig bezahlt", "Unbezahlt", "Zahlung"),
+    ("119.00 EUR", "19.00 EUR", "Zahlung"),
+    ("2026-10-10", "", "Zahlungsdatum"),
+    (";EUR;", ";USD;", "EUR"),
+    (";DE;DE;Inland", ";AT;DE;EU", "Inland"),
+    ("TEST-001", "../TEST-001", "Rechnungsnummer"),
+    ("31.10.2026", "", "Fälligkeitsdatum"),
+])
+def test_sumup_invalid_row_isolated(conn, cfg, sumup_csv, old, new, message):
+    result = core.import_invoices_csv(conn, cfg, sumup_csv.replace(old, new, 1), render=False)
+    assert message in result["errors"][0]
+    assert result["created"] == ["TEST-002"]
+    assert [c["name"] for c in core.list_customers(conn)] == ["Beispiel AG"]
+
+
+@pytest.mark.parametrize("period", ["2026-Q4", "2027-01"])
+def test_sumup_closed_issue_or_payment(conn, cfg, sumup_csv, period):
+    core.close_period(period)
+    text = sumup_csv.replace("2026-10-10", "2027-01-10")
+    result = core.import_invoices_csv(conn, cfg, text, render=False)
+    assert "festgeschrieben" in result["errors"][0]
+    assert core.get_invoice_by_number(conn, "TEST-001") is None
+
+
+def test_sumup_local_number_keeps_next_invoice_available(conn, cfg, sumup_csv):
+    text = sumup_csv.replace("TEST-001", "2026-10-0001")
+    core.import_invoices_csv(conn, cfg, text, render=False)
+    assert core.next_invoice_number(conn, 2026, 10) == ("2026-10-0002", 2)
+
+
+@pytest.mark.pdf
+def test_sumup_pdf_uses_exported_terms(conn, cfg, sumup_csv):
+    from pypdf import PdfReader
+
+    core.import_invoices_csv(conn, cfg, sumup_csv)
+    invoice = core.get_invoice_by_number(conn, "TEST-001")
+    pdf = PdfReader(core.abs_pfad(invoice["pdf_path"]))
+    assert "Payment within 30 days" in pdf.pages[0].extract_text()

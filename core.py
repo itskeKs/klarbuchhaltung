@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import tomllib
 from collections import Counter, defaultdict, namedtuple
@@ -1505,7 +1506,8 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
                    service_from: str, service_to: str | None,
                    items: list[dict], notes: str | None = None,
                    number: str | None = None, paid_date: str | None = None,
-                   render: bool = True, supply_type: str | None = None):
+                   render: bool = True, supply_type: str | None = None,
+                   imported_due_date: str | None = None):
     """items: [{description, quantity, unit, unit_price, vat_rate}] – Beträge als str/Decimal.
     number: bestehende Nummer übernehmen (Import); sonst automatisch je Monat.
     paid_date: falls schon bezahlt. render: PDF erzeugen (beim Import optional).
@@ -1552,8 +1554,11 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
 
     issue_d = datetime.strptime(issue_date, "%Y-%m-%d").date()
     terms = int(cfg["invoice"].get("payment_terms_days", 14))
-    due = (issue_d + timedelta(days=terms)).isoformat()
-    if number:
+    due = imported_due_date or (issue_d + timedelta(days=terms)).isoformat()
+    if imported_due_date and number and not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{4,18}", number):
+        # Only numbers in the local scheme reserve a monthly sequence number.
+        year, month, seq = issue_d.year, issue_d.month, 0
+    elif number:
         year, month, seq = parse_invoice_number(number)
     else:
         number, seq = next_invoice_number(conn, issue_d.year, issue_d.month)
@@ -4942,12 +4947,80 @@ def set_customer_email(conn, customer_id: int, email: str) -> None:
     conn.commit()
 
 
+_SUMUP_PAYMENT = "Zahlungen (methode, betrag, datum, hinweise)"
+
+
+def _import_sumup(conn, cfg, reader, render):
+    result = {"created": [], "skipped": [], "errors": []}
+    for row in reader:
+        fields = {key: (value or "").strip() for key, value in row.items() if key}
+        number = fields.get("Rechnungsnr.")
+        try:
+            if None in row or None in row.values() or len(fields) != len(reader.fieldnames):
+                raise ValueError("Spalten prüfen und Texte mit Semikolon in Anführungszeichen setzen.")
+            if not number or len(number) > 80 or re.search(r"[/\\\x00-\x1f]", number):
+                raise ValueError("Bitte eine gültige Rechnungsnummer ohne Pfad angeben.")
+            if get_invoice_by_number(conn, number):
+                result["skipped"].append(f"Rechnungsnummer {number} existiert bereits.")
+                continue
+            if fields.get("Währung") != "EUR" or fields.get("Land") != "DE" or fields.get("Zone") != "Inland":
+                raise ValueError("Nur Rechnungen aus dem Inland (DE) in EUR werden unterstützt.")
+            for key in ("Datum", "Fälligkeitsdatum", "Kunde", "Beschreibung"):
+                if not fields.get(key):
+                    raise ValueError(f"{key} fehlt.")
+            issue = _parse_date_any(fields["Datum"])
+            due = _parse_date_any(fields["Fälligkeitsdatum"])
+            amounts = []
+            for key in ("Nettobetrag", "USt.-Betrag", "Gesamtbetrag"):
+                raw = fields.get(key, "")
+                if len(raw) > 24 or not re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)(?:,[0-9]{1,2})?", raw):
+                    raise ValueError(f"{key} prüfen (z. B. 119,00).")
+                amounts.append(Decimal(raw.replace(".", "").replace(",", ".")))
+            net, vat, gross = amounts
+            if net <= 0 or vat != money(net * 19 / 100):
+                raise ValueError("Nettobetrag und USt.-Betrag prüfen. Unterstützt werden 19 % USt.")
+            if gross != net + vat:
+                raise ValueError("Gesamtbetrag muss Nettobetrag plus USt.-Betrag entsprechen.")
+
+            status = fields.get("Zahlungsstatus")
+            payment = fields.get(_SUMUP_PAYMENT, "")
+            paid = None
+            if status == "Vollständig bezahlt":
+                # Only the first three fields are structured. Notes may contain CSV delimiters.
+                parts = [part.strip() for part in payment.split(",", 3)]
+                if len(parts) < 3 or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", parts[2]):
+                    raise ValueError("Zahlungsdatum fehlt oder ist ungültig (JJJJ-MM-TT).")
+                if not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,2})? EUR", parts[1]) or Decimal(parts[1][:-4]) != gross:
+                    raise ValueError("Zahlung muss dem Gesamtbetrag in EUR entsprechen.")
+                paid = _parse_date_any(parts[2])
+            elif status != "Unbezahlt" or payment:
+                raise ValueError("Zahlungsstatus prüfen. Nur „Unbezahlt“ ohne Zahlung oder „Vollständig bezahlt“ möglich.")
+            _guard_open_period(issue, "Rechnungsimport")
+            _guard_open_period(paid, "Zahlungsimport")
+            customer = resolve_or_create_customer(conn, fields["Kunde"], "", None)
+            if customer_kind(customer) not in (None, "domestic"):
+                raise ValueError("USt-IdNr. des Kunden prüfen. Nur Inland wird unterstützt.")
+            item = {"description": fields["Beschreibung"], "unit_price": net, "vat_rate": 19}
+            create_invoice(conn, cfg, customer=customer, kind="domestic", issue_date=issue,
+                           service_from=issue, service_to=None, items=[item], number=number,
+                           paid_date=paid, imported_due_date=due, render=render)
+            result["created"].append(number)
+        except ValueError as exc:
+            result["errors"].append(f"{number or f'Zeile {reader.line_num}'}: {exc}")
+    return result
+
+
 def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
     """CSV einlesen. Zeilen mit gleicher 'number' werden zu einer Rechnung (mehrere Positionen)
     zusammengefasst; Zeilen ohne 'number' sind je eine eigene Rechnung."""
     import csv
     import io
     from collections import OrderedDict
+
+    text = text.removeprefix("\ufeff")
+    sumup = csv.DictReader(io.StringIO(text), delimiter=";")
+    if {"Rechnungsnr.", "Datum", "Zahlungsstatus"} <= set(sumup.fieldnames or []):
+        return _import_sumup(conn, cfg, sumup, render)
 
     try:
         delim = csv.Sniffer().sniff(text[:2048], delimiters=",;\t").delimiter
@@ -5745,7 +5818,8 @@ def render_invoice_pdf(cfg, invoice, items) -> Path:
     pdf.cell(40, 6, T(cur(invoice["gross"])), align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(6)
 
-    para(5, L["payment"].format(days=cfg["invoice"].get("payment_terms_days", 14)), size=9)
+    days = (date.fromisoformat(invoice["due_date"]) - date.fromisoformat(invoice["issue_date"])).days
+    para(5, L["payment"].format(days=days), size=9)
     pdf.ln(1)
     # Der Pflichthinweis hängt am Tatbestand: Warenlieferung ins EU-Ausland ist eine steuerfreie
     # innergemeinschaftliche Lieferung, keine Reverse-Charge-Leistung.
