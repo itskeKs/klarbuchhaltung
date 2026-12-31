@@ -5082,10 +5082,12 @@ def _paid_import_receipt(conn, number, references, paid_date, gross, items):
 def _import_sumup(conn, cfg, reader, render):
     result = {"created": [], "skipped": [], "errors": []}
     rows = [(reader.line_num, row) for row in reader]
-    references = _payment_references(
-        ((row.get("Rechnungsnr.") or "").strip(), (row.get("Kunde") or "").strip())
-        for _, row in rows if (row.get("Zahlungsstatus") or "").strip() == "Vollständig bezahlt"
-    )
+    paid_customers = defaultdict(set)
+    for _, row in rows:
+        if (row.get("Zahlungsstatus") or "").strip() == "Vollständig bezahlt":
+            paid_customers[(row.get("Rechnungsnr.") or "").strip()].add((row.get("Kunde") or "").strip())
+    pending = []
+    candidates = defaultdict(list)
     for line_num, row in rows:
         fields = {key: (value or "").strip() for key, value in row.items() if key}
         number = fields.get("Rechnungsnr.")
@@ -5122,6 +5124,8 @@ def _import_sumup(conn, cfg, reader, render):
             payment = fields.get(_SUMUP_PAYMENT, "")
             paid = None
             if status == "Vollständig bezahlt":
+                if len(paid_customers[number]) > 1:
+                    raise ValueError("Mehrere Kunden für dieselbe Rechnungsnummer. Bitte die Zahlungen prüfen.")
                 # Only the first three fields are structured. Notes may contain CSV delimiters.
                 parts = [part.strip() for part in payment.split(",", 3)]
                 if len(parts) < 3 or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", parts[2]):
@@ -5137,14 +5141,24 @@ def _import_sumup(conn, cfg, reader, render):
             if customer_kind(customer) not in (None, "domestic"):
                 raise ValueError("USt-IdNr. des Kunden prüfen. Nur Inland wird unterstützt.")
             item = {"description": fields["Beschreibung"], "unit_price": net, "vat_rate": 19}
+            pending.append((number, customer, issue, due, item, paid, gross))
+            if paid:
+                candidates[paid, gross].append((number, fields["Kunde"]))
+        except ValueError as exc:
+            result["errors"].append(f"{number or f'Zeile {line_num}'}: {exc}")
+
+    references = {key: _payment_references(group) for key, group in candidates.items()}
+    for number, customer, issue, due, item, paid, gross in pending:
+        try:
             create_invoice(conn, cfg, customer=customer, kind="domestic", issue_date=issue,
                            service_from=issue, service_to=None, items=[item], number=number,
-                           paid_date=paid, imported_due_date=due, render=render, _payment_references=references)
+                           paid_date=paid, imported_due_date=due, render=render,
+                           _payment_references=references.get((paid, gross)))
             result["created"].append(number)
         except InvoiceNumberExists as exc:
             result["skipped"].append(str(exc))
         except ValueError as exc:
-            result["errors"].append(f"{number or f'Zeile {line_num}'}: {exc}")
+            result["errors"].append(f"{number}: {exc}")
     return result
 
 

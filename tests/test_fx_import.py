@@ -340,3 +340,30 @@ def test_paid_import_isolates_truncated_klar_row(conn, cfg):
     result = core.import_invoices_csv(conn, cfg, "\n".join([header, truncated, paid]), render=False)
     assert len(result["errors"]) == 1
     assert result["created"] == ["2026-10-0001"]
+
+
+@pytest.mark.parametrize("reverse,invalid", [(False, False), (True, False), (False, True)])
+def test_paid_sumup_conflicting_customers_do_not_share_receipt(conn, cfg, sumup_csv, reverse, invalid):
+    header, paid, _ = sumup_csv.splitlines()
+    other = paid.replace("Müller GmbH", "Beispiel AG")
+    if invalid:
+        paid = paid.replace("Inland", "Ausland")
+    rows = [paid, other] if reverse else [other, paid]
+    tid = direct_receipt(conn, "TEST-001 Müller GmbH")
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+    assert core.get_transaction(conn, tid)["invoice_id"] is None
+    assert len(result["errors"]) == 2 and not result["created"]
+
+
+@pytest.mark.parametrize("difference", ["date", "amount"])
+def test_paid_sumup_distinguishes_competing_payment_details(conn, cfg, sumup_csv, difference):
+    header, paid, _ = sumup_csv.splitlines()
+    other = paid.replace("Müller GmbH", "Beispiel AG").replace("TEST-001", "TEST-001 Müller GmbH")
+    if difference == "date":
+        other = other.replace("2026-10-10", "2026-10-15")
+    else:
+        other = other.replace("100,00;19,00;119,00", "200,00;38,00;238,00").replace("119.00", "238.00")
+    tid = direct_receipt(conn, "TEST-001 Müller GmbH")
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, paid, other]), render=False)
+    assert not result["errors"]
+    assert core.get_transaction(conn, tid)["invoice_id"] == core.get_invoice_by_number(conn, "TEST-001")["id"]
