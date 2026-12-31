@@ -538,3 +538,34 @@ def test_historical_vat_rounds_per_invoice_and_rate(conn, cfg, closed, taxation)
     for report in reports:
         assert [report[k] for k in ("net19", "net7", "ust19", "ust7", "zahllast")] == [
             core.money(v) for v in ("200.06", "200.12", "38.02", "14.00", "52.02")]
+
+
+@pytest.mark.parametrize("difference", ["date", "amount", "neither"])
+def test_paid_klar_competing_payment_details(conn, cfg, difference):
+    header, paid = KLAR_PAID.splitlines()
+    other = paid.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", "2026-10-0001 Müller GmbH")
+    if difference == "date":
+        other = other.replace("2026-10-10", "2026-10-15")
+    elif difference == "amount":
+        other = other.replace(",100,", ",200,")
+    tid = direct_receipt(conn, "2026-10-0001 Müller GmbH")
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, paid, other]), render=False)
+    tx = core.get_transaction(conn, tid)
+    if difference == "neither":
+        assert len(result["errors"]) == 2 and not result["created"]
+        assert tx["invoice_id"] is None
+    else:
+        assert not result["errors"] and len(result["created"]) == 2
+        assert tx["invoice_id"] == core.get_invoice_by_number(conn, "2026-10-0001")["id"]
+
+
+@pytest.mark.parametrize("conflict", ["customer", "date"])
+def test_paid_klar_rejects_conflicting_lines(conn, cfg, conflict):
+    header, paid = KLAR_PAID.splitlines()
+    other = (paid.replace("Müller GmbH", "Beispiel AG") if conflict == "customer"
+             else paid.replace("2026-10-10", "2026-10-15"))
+    tid = direct_receipt(conn, "2026-10-0001 Müller GmbH")
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, paid, other]), render=False)
+    assert result["errors"] and not result["created"]
+    assert core.get_transaction(conn, tid)["invoice_id"] is None
+    assert core.euer(conn, cfg, "2026-10-01", "2026-10-31")["betriebseinnahmen"] == 119

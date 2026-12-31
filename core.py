@@ -1573,26 +1573,7 @@ def import_einvoice(conn, cfg, raw):
         raise
 
 
-def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
-                   service_from: str, service_to: str | None,
-                   items: list[dict], notes: str | None = None,
-                   number: str | None = None, paid_date: str | None = None,
-                   render: bool = True, supply_type: str | None = None,
-                   imported_due_date: str | None = None, original_path: str | None = None,
-                   _payment_references=None):
-    """items: [{description, quantity, unit, unit_price, vat_rate}] – Beträge als str/Decimal.
-    number: bestehende Nummer übernehmen (Import); sonst automatisch je Monat.
-    paid_date: falls schon bezahlt. render: PDF erzeugen (beim Import optional).
-    supply_type: Ware oder sonstige Leistung (siehe SUPPLY_TYPES). Der Rechnungstyp sagt nur,
-    WOHIN geliefert wird – für die richtige Kennzahl zählt auch, WAS geliefert wird."""
-    if kind not in KINDS:
-        raise ValueError(f"Ungültiger Rechnungstyp: {kind}")
-    cust = _customer_fields(customer)
-    kind = customer_kind(cust) or kind        # STRENG aus dem Kunden (USt-ID/Land) – kein Raten
-    supply = _supply_type(supply_type)
-    # Steuerfrei ohne Vorsteuerabzug und Auslandsumsätze werden ohne USt. ausgewiesen.
-    reverse = kind in ("eu", "third") or supply == "exempt"
-
+def _invoice_amounts(cfg, cust, items, reverse):
     norm = []
     for it in items:
         qty = Decimal(str(it.get("quantity", 1)).replace(",", "."))
@@ -1623,6 +1604,30 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
     vat = Decimal(0) if reverse else money(
         sum(i["line_net"] * Decimal(i["vat_rate"]) / 100 for i in norm))
     gross = money(net + vat)
+    return norm, net, vat, gross
+
+
+def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
+                   service_from: str, service_to: str | None,
+                   items: list[dict], notes: str | None = None,
+                   number: str | None = None, paid_date: str | None = None,
+                   render: bool = True, supply_type: str | None = None,
+                   imported_due_date: str | None = None, original_path: str | None = None,
+                   _payment_references=None):
+    """items: [{description, quantity, unit, unit_price, vat_rate}] – Beträge als str/Decimal.
+    number: bestehende Nummer übernehmen (Import); sonst automatisch je Monat.
+    paid_date: falls schon bezahlt. render: PDF erzeugen (beim Import optional).
+    supply_type: Ware oder sonstige Leistung (siehe SUPPLY_TYPES). Der Rechnungstyp sagt nur,
+    WOHIN geliefert wird – für die richtige Kennzahl zählt auch, WAS geliefert wird."""
+    if kind not in KINDS:
+        raise ValueError(f"Ungültiger Rechnungstyp: {kind}")
+    cust = _customer_fields(customer)
+    kind = customer_kind(cust) or kind        # STRENG aus dem Kunden (USt-ID/Land) – kein Raten
+    supply = _supply_type(supply_type)
+    # Steuerfrei ohne Vorsteuerabzug und Auslandsumsätze werden ohne USt. ausgewiesen.
+    reverse = kind in ("eu", "third") or supply == "exempt"
+
+    norm, net, vat, gross = _invoice_amounts(cfg, cust, items, reverse)
 
     issue_d = datetime.strptime(issue_date, "%Y-%m-%d").date()
     terms = int(cfg["invoice"].get("payment_terms_days", 14))
@@ -5268,10 +5273,8 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
             loose.append([row])
     batches = list(groups.items()) + [("", grp) for grp in loose]
 
-    references = _payment_references(
-        (num, (rows[0].get(fieldmap.get("customer_name", "")) or "").strip())
-        for num, rows in batches if (rows[0].get(fieldmap.get("paid_date", "")) or "").strip()
-    )
+    pending = []
+    candidates = defaultdict(list)
     created, skipped, errors = [], [], []
     for num, rows in batches:
         head = rows[0]
@@ -5286,6 +5289,13 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
             service_from = _parse_date_any(g(head, "service_from")) or issue_date
             service_to = _parse_date_any(g(head, "service_to"))
             paid_date = _parse_date_any(g(head, "paid_date"))
+            for line in rows[1:]:
+                payment = g(line, "paid_date")
+                if payment and _parse_date_any(payment) != paid_date:
+                    raise ValueError("Abweichende Zahlungsdaten. Bitte die Zahlungen prüfen.")
+                name = g(line, "customer_name")
+                if paid_date and name and name != g(head, "customer_name"):
+                    raise ValueError("Mehrere Kunden für dieselbe Rechnungsnummer. Bitte die Zahlungen prüfen.")
             customer = resolve_or_create_customer(
                 conn, g(head, "customer_name"), g(head, "customer_address"),
                 g(head, "customer_vat_id"))
@@ -5305,10 +5315,23 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
             if not items:
                 raise ValueError("keine Position (description) gefunden.")
 
+            key = None
+            if paid_date:
+                effective_kind = customer_kind(customer) or kind
+                _, _, _, gross = _invoice_amounts(cfg, customer, items, effective_kind in ("eu", "third"))
+                key = (paid_date, gross)
+                candidates[key].append((num, g(head, "customer_name")))
+            pending.append((num, customer, kind, issue_date, service_from, service_to, items, paid_date, key))
+        except Exception as e:  # noqa
+            errors.append(f"{num or '(auto)'}: {e}")
+
+    references = {key: _payment_references(group) for key, group in candidates.items()}
+    for num, customer, kind, issue_date, service_from, service_to, items, paid_date, key in pending:
+        try:
             inv = create_invoice(
                 conn, cfg, customer=customer, kind=kind, issue_date=issue_date,
                 service_from=service_from, service_to=service_to, items=items,
-                number=num or None, paid_date=paid_date, render=render, _payment_references=references)
+                number=num or None, paid_date=paid_date, render=render, _payment_references=references.get(key))
             created.append(inv["number"])
         except InvoiceNumberExists as e:
             skipped.append(f"{num or '(auto)'}: {e}")

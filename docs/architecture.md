@@ -50,8 +50,10 @@ either order, separated by a space. Amount alone never identifies the payment.
 A unique match with the same VAT rate is assigned in the invoice insertion transaction.
 If several receipts match one invoice, several invoice numbers match one receipt,
 or the VAT rate conflicts, the affected invoices are rejected and receipts stay unchanged.
-Paid SumUp rows with the same number and different customers are rejected together
-so one customer cannot claim another customer's receipt.
+Paid rows with the same number and different customers are rejected together
+so one customer cannot claim another customer's receipt. Klar invoice lines must
+agree on any payment date they supply. Only invoices with the same payment date
+and gross amount compete for a receipt.
 Check the original bookings before retrying. Repeated invoice numbers are skipped.
 A reference outside these forms requires manual reconciliation before import.
 
