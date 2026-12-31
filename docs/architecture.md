@@ -43,8 +43,9 @@ The selected treatment contributes once, in accordance with the configured timin
 VAT basis. Preserve closed periods and keep a failed import from producing partial or
 unconverted ledger entries.
 
-Automatic bank matching considers only invoices without a payment date or a linked
-transaction. Among equal gross amounts it prefers the closest issue date. An unrelated
+Automatic bank matching considers unlinked invoices with a missing or empty payment
+date. Among equal gross amounts it prefers the closest issue date. It rechecks both
+the receipt and the invoice under a SQLite write lock before linking them. An unrelated
 receipt cannot move a paid invoice into another reporting period, even when the original
 payment has no linked transaction.
 

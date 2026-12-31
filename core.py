@@ -4606,19 +4606,16 @@ def import_bank_rows(conn, rows: list, *, auto_match: bool = True, require_fx: b
 def _auto_match_transactions(conn) -> int:
     """Eingänge automatisch offenen Rechnungen zuordnen (gleicher Bruttobetrag, nächstes Datum)."""
     matched = 0
-    txs = conn.execute(
-        """SELECT * FROM transactions
-           WHERE amount > 0 AND invoice_id IS NULL AND amount_home IS NOT NULL
-             AND (ref IS NULL OR ref NOT LIKE ?)
-             AND category NOT IN ('einnahme_ust19', 'einnahme_ust7')""",
-        (ENABLE_BANKING_REF_PREFIX + "%",),
-    ).fetchall()
-    for t in txs:
-        cands = conn.execute(
-            """SELECT * FROM invoices WHERE paid_date IS NULL AND ABS(gross - ?) < 0.005
-               AND id NOT IN (SELECT invoice_id FROM transactions WHERE invoice_id IS NOT NULL)""",
-            (t["amount_home"],),
-        ).fetchall()
+    receipts = """SELECT * FROM transactions
+                  WHERE amount > 0 AND invoice_id IS NULL AND amount_home IS NOT NULL
+                    AND (ref IS NULL OR ref NOT LIKE ?)
+                    AND category NOT IN ('einnahme_ust19', 'einnahme_ust7')"""
+    prefix = ENABLE_BANKING_REF_PREFIX + "%"
+    candidates = """SELECT * FROM invoices
+                    WHERE (paid_date IS NULL OR paid_date = '') AND ABS(gross - ?) < 0.005
+                      AND id NOT IN (SELECT invoice_id FROM transactions WHERE invoice_id IS NOT NULL)"""
+    for t in conn.execute(receipts, (prefix,)).fetchall():
+        cands = conn.execute(candidates, (t["amount_home"],)).fetchall()
         if not cands:
             continue
 
@@ -4628,8 +4625,15 @@ def _auto_match_transactions(conn) -> int:
             return abs((a - b).days)
 
         inv = min(cands, key=diff)
-        link_tx_invoice(conn, t["id"], inv["id"])
-        matched += 1
+        # Another request may have paid the invoice or assigned the receipt while we ranked them.
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            receipt = conn.execute(receipts + " AND id = ?", (prefix, t["id"])).fetchone()
+            if not receipt or not conn.execute(candidates + " AND id = ?",
+                                               (receipt["amount_home"], inv["id"])).fetchone():
+                continue
+            link_tx_invoice(conn, t["id"], inv["id"])
+            matched += 1
     return matched
 
 

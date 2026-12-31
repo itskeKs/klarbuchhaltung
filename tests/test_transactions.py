@@ -93,6 +93,39 @@ def test_bank_csv_preserves_paid_invoice_period(conn, cfg, customer, make_invoic
     assert core.figures_for_period(conn, cfg, "2026-11")["einnahmen_brutto"] == 0
 
 
+def test_auto_match_accepts_blank_payment_date(conn, customer, make_invoice):
+    invoice = make_invoice(customer=customer)
+    core.record_invoice_payment(conn, invoice["id"], "", create_tx=False)
+
+    result = core.import_bank_csv(conn, bank_csv(row("Zahlung", "1190.00")))
+
+    assert result["matched"] == 1
+    assert core.list_transactions(conn)[0]["invoice_id"] == invoice["id"]
+
+
+def test_bank_csv_preserves_payment_committed_after_selection(conn, customer, make_invoice, monkeypatch):
+    invoice = make_invoice(customer=customer, issue_date="2026-10-01",
+                           items=[{"description": "Beratung", "unit_price": "100.00", "vat_rate": 19}])
+    other = core.db()
+
+    def select_then_pay(candidates, *, key):
+        selected = min(candidates, key=key)
+        core.record_invoice_payment(other, invoice["id"], "2026-10-10", create_tx=False)
+        return selected
+
+    # Schedule another request immediately after ranking the candidates.
+    monkeypatch.setattr(core, "min", select_then_pay, raising=False)
+    try:
+        result = core.import_bank_csv(conn, bank_csv(row("Andere Zahlung", "119.00", "2026-11-30")))
+    finally:
+        other.close()
+
+    assert core.get_invoice(conn, invoice["id"])["paid_date"] == "2026-10-10"
+    assert result["matched"] == 0
+    receipt, = core.list_transactions(conn)
+    assert receipt["invoice_id"] is None and receipt["category"] == "offen"
+
+
 def test_auto_match_skips_nearer_paid_invoice(conn, customer, make_invoice):
     eligible = make_invoice(customer=customer, issue_date="2026-03-01")
     paid = make_invoice(customer=customer, issue_date="2026-03-13", paid_date="2026-03-14")
