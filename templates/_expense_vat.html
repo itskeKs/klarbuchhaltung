@@ -1,0 +1,16 @@
+<script>
+  const expenseVatSuggestions = new Map({{ expense_vat_suggestions.items() | list | tojson }});
+  function expenseVat(account) {
+    return String(expenseVatSuggestions.get(account) ?? '');
+  }
+  function bindExpenseVat(account, vat) {
+    let previous = account.value;
+    vat.value = expenseVat(previous);
+    account.addEventListener('change', () => {
+      if (account.value === previous) return;
+      previous = account.value;
+      vat.value = expenseVat(previous);
+      vat.dispatchEvent(new Event('change', {bubbles:true}));
+    });
+  }
+</script>

@@ -87,11 +87,16 @@ reporting. See the [banking walkthrough](docs/acceptance/journeys.md).
 **Kategorien** and the searchable **SKR03-Konto** picker in **Zahlungen** use the same
 expense account catalog and include accounts added to the active profile. The picker
 searches by account number and label. In a standard profile, use **4530 - Laufende
-Kfz-Betriebskosten** for running costs of a vehicle held as a business asset. Reopening an expense shows its saved
-account and tax settings. Leave the tax choice unset for every new expense, including
-one with a matching rule. Require a tax choice for each split position with an amount.
-Switching accounts clears the tax choice for the affected booking or split position.
-Zero is an explicit choice. A previously selected rate can still appear as an option.
+Kfz-Betriebskosten** for running costs of a vehicle held as a business asset.
+
+Show an editable domestic VAT rate for each selected account in payments, receipt review
+and individual split positions. Suggest 19% for standard presets, 7% for **4940 -
+Fachliteratur** and zero for small-business profiles and custom accounts outside the
+standard catalog. Show the selected rate on the tax button or dropdown. A matching
+receipt rule with explicit zero keeps that choice for the same account. Changing the
+account replaces the tax treatment with the new suggestion. Reselecting the same account
+keeps manual edits, including zero. Reopening an expense shows its saved account, rate
+and treatment. Require an account and a submitted rate for every populated position.
 A rule may prefill an account that remains in the catalog. If its account is unavailable,
 show **Konto wählen** and require a current account. Use the account label to show a
 narrower booking case, such as **Steuersatz laut Rechnung** for utility expenses. See the
@@ -103,10 +108,9 @@ Show **E-Mail vorbereiten** on outgoing invoices with a PDF. Prefill the recipie
 available, open the draft in the user's email application and offer a PDF download to attach.
 When users book an uploaded document independently, ask for its gross amount and date.
 When linked to an open outgoing payment, use that payment's amount and date.
-For a new receipt, start with **Steuer wählen**, including when a vendor rule matches.
 Prefill a learned account only while it is available in the active profile. When an
-account is unavailable, show **Konto wählen** in the receipt and its split positions.
-Clear the receipt or split position's tax choice when its account changes.
+account is unavailable, show **Konto wählen** and **Steuer wählen** in the receipt
+and its split positions. Apply the expense VAT suggestion when the user selects an account.
 
 On narrow cards, wrap invoice identifiers and parties while keeping amounts, status and row
 actions together. Recurring schedules keep the customer, interval, next run and amount in one

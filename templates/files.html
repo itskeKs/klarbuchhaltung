@@ -122,6 +122,7 @@
 
 {% endblock %}
 {% block scripts %}
+{% include "_expense_vat.html" %}
 <style>
   #dropzone.drag{ border-color:var(--accent); background:var(--accent-tint); }
   .dm-chev{ position:fixed; top:50%; transform:translateY(-50%); z-index:60; width:46px; height:46px; border-radius:50%;
@@ -179,9 +180,10 @@
       option.dataset.learnedVat = '';
       vatSel.add(option);
     }
-    vatSel.value = '';
     // WICHTIG: change auslösen, damit die aufgewerteten Klar-Dropdowns ihr sichtbares Label aktualisieren
     catSel.dispatchEvent(new Event('change', {bubbles:true}));
+    vatSel.value = learnedCategory && learnedCategory === catSel.value && learnedRate === '0'
+      ? '0' : expenseVat(catSel.value);
     vatSel.dispatchEvent(new Event('change', {bubbles:true}));
     const hint=$('dm-rule-hint'); if(hint) hint.style.display = learnedCategory ? 'inline-flex' : 'none';
     const book=$('dm-book'); if(book){ const canBook=d.status==='to_review'; book.disabled=!canBook; book.textContent=canBook?'Verbuchen & weiter':'Bereits verbucht'; }
@@ -219,7 +221,9 @@
       +'<button type="button" class="iconbtn sl-del" title="Entfernen"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg></button>';
     const account = row.querySelector('.sl-cat');
     account.value=pre.category ?? accountSelect.dataset.splitDefault;
-    klarClearVatAfterAccountChange(account, row.querySelector('.sl-vat'));
+    const vat = row.querySelector('.sl-vat');
+    bindExpenseVat(account, vat);
+    if(pre.vat_rate) vat.value = pre.vat_rate;
     if(pre.amount!=null) row.querySelector('.sl-amt').value=pre.amount;
     row.querySelector('.sl-priv').value=(pre.private_share!=null?pre.private_share:'0');
     row.querySelector('.sl-amt').addEventListener('input',updateSplitSum);
@@ -233,6 +237,7 @@
       if(!$('dm-split-lines').children.length){
         const f=$('dm-single');
         addSplitLine({category:f.querySelector('[name="category"]').value, amount:(curGross?curGross.toFixed(2).replace('.',','):''),
+                      vat_rate:f.querySelector('[name="vat_rate"]').value,
                       private_share:f.querySelector('[name="private_share"]').value});
         addSplitLine();
       }
@@ -285,7 +290,7 @@
   }
   document.addEventListener('DOMContentLoaded',()=>{ $('dm-form').addEventListener('submit',bookDoc);
     const single = $('dm-single');
-    klarClearVatAfterAccountChange(single.querySelector('[name="category"]'), single.querySelector('[name="vat_rate"]'));
+    bindExpenseVat(single.querySelector('[name="category"]'), single.querySelector('[name="vat_rate"]'));
     {% if hosted %}
     $('dm-tx').addEventListener('change',updateHostedFields);
     $('dm-amount').addEventListener('input',updateHostedFields);

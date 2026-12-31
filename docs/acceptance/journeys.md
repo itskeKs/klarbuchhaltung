@@ -105,6 +105,29 @@ or date and confirm that the form asks for the missing fields. Enter a gross amo
 EUR 119.00 and the receipt date, then book it. Expect one expense on 10 March 2026 and
 a receipt shown as booked.
 
+### Check expense VAT suggestions
+
+Use a fresh regular VAT profile with two outgoing fuel payments of EUR 119.00 each on
+10 March 2026. In **Zahlungen**, select **Nicht zugeordnet** and assign the first payment
+to **4530 - Laufende Kfz-Betriebskosten**. Check that **19% VSt.** is selected. Choose
+**ohne USt.**, select 4530 again and save. The filter stays active and shows only the
+second payment. Switch to **Alle** and reopen the first expense. Expect **ohne USt.**,
+EUR 119.00 net expense and zero input VAT. Select **4940 - Fachliteratur** and check
+**7% VSt.**. Close without saving.
+
+Assign the second payment to 4530 and save with the suggested 19%. Expect EUR 100.00
+net expense and EUR 19.00 input VAT. For the first quarter of 2026, check EUR 219.00
+net on account 4530 and EUR 19.00 input VAT. Repeat the payment and receipt controls
+at desktop width and 360 px, including the rate on each split position.
+
+**Automated coverage** [Payment and receipt checks](../../tests/test_hosted.py) and
+[touch controls](../../tests/test_hosted_touch.py).
+
+**Payment picker** [Desktop before](../screenshots/expense-vat/before-1440.png),
+[desktop after](../screenshots/expense-vat/after-1440.png),
+[360 px before](../screenshots/expense-vat/before-360.png) and
+[360 px after](../screenshots/expense-vat/after-360.png).
+
 ## 6. Reconcile incomplete bank statements and export confirmed payments
 
 Run the two-page fixture with Alex's clean ledger in one browser session. Open **Banking**,

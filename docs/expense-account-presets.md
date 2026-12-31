@@ -1,6 +1,18 @@
 # Expense account presets
 
-In **Zahlungen**, open an outgoing payment, choose **Betriebsausgabe**, select the SKR03 account and set the tax treatment from the supporting document. Select a rate for each new payment or receipt booking, even when a rule matches, and for every split position that has an amount. If you switch accounts, select the tax rate again. If a rule's account is unavailable in the active profile, choose an available account before booking. Save and reopen the booking to see its stored account and tax rate. **Kategorien** lists the same presets and the active profile's additional accounts.
+In **Zahlungen**, open an outgoing payment and choose **Betriebsausgabe**. Selecting
+an SKR03 account suggests a rate. The same suggestions appear in **Dokumente** and
+on each split position. Standard presets suggest 19%, except **4940 - Fachliteratur**
+at 7%. Small-business profiles and custom accounts outside the standard catalog
+suggest zero. A receipt rule with a recorded zero keeps that choice for the same vendor
+and account.
+
+Check the rate against the supporting document and change it if needed. Switching
+accounts refreshes the suggestion. Selecting the same account again keeps your choice.
+If a rule's account is unavailable, choose an available account before booking. Each
+populated position needs an account and a rate. Reopen a booking to see its stored
+account and tax treatment. **Kategorien** lists the presets and the active profile's
+additional accounts.
 
 Use **4530 - Laufende Kfz-Betriebskosten** for fuel used by a vehicle held as a business asset and **4595 - Fremdfahrzeugkosten (Mietwagen)** for short-term vehicle hire. The examples with deductible VAT assume wholly business use and eligibility for the full German input VAT deduction. For a €119 domestic fuel purchase used exclusively for sales exempt under the small-business scheme (§ 19 UStG), select **ohne USt.** to record an expense of €119 and €0 of German input VAT. See the [Federal Ministry of Finance guidance on § 19, section 15.13(6)](https://www.bundesfinanzministerium.de/Content/DE/Downloads/BMF_Schreiben/Steuerarten/Umsatzsteuer/Umsatzsteuer-Anwendungserlass/2025-03-18-sonderregelung-kleinunternehmer.pdf?__blob=publicationFile&v=2).
 
