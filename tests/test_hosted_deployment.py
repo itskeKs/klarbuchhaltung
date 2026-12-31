@@ -13,6 +13,9 @@ from scripts import deploy_gate, deploy_hosted
 
 SHA = "a" * 40
 OTHER = "b" * 40
+BASELINE = "c" * 40
+REPO = "itskeKs/klarbuchhaltung"
+OWNER = {"type": "User", "id": 24968046, "login": "itskeKs"}
 WORKFLOWS = ("test.yml", "tests-on-pr.yaml")
 
 
@@ -52,6 +55,183 @@ class Repository:
         pytest.fail(f"Unexpected gate request {path}")
 
 
+def merged_pr(sha):
+    return {
+        "merged_at": "2026-01-01", "merge_commit_sha": sha,
+        "base": {"ref": "main", "repo": {"full_name": REPO}},
+        "head": {"repo": {"full_name": REPO}},
+        "user": OWNER.copy(),
+    }
+
+
+class History:
+    def __init__(self):
+        self.pulls = {sha: [merged_pr(sha)] for sha in (SHA, OTHER)}
+        self.parents = {SHA: OTHER, OTHER: BASELINE}
+        self.run = {
+            "id": 10, "run_attempt": 1, "head_sha": BASELINE,
+            "workflow_id": 25, "path": ".github/workflows/deploy.yml",
+            "head_branch": "main", "event": "workflow_run",
+            "status": "completed", "conclusion": "success",
+            "display_title": f"Check deployment of {BASELINE}",
+        }
+        self.step = {"name": "Update and verify the existing stack",
+                     "status": "completed", "conclusion": "success"}
+        self.job = {"name": "deploy", "status": "completed", "conclusion": "success",
+                    "steps": [self.step]}
+        self.jobs = {"jobs": [self.job], "total_count": 1}
+        self.runs = [self.run]
+
+    def get(self, path):
+        if path == "actions/workflows/deploy.yml":
+            return {"id": 25, "path": ".github/workflows/deploy.yml"}
+        if path == "actions/workflows/deploy.yml/runs?branch=main&event=workflow_run&status=success&per_page=50":
+            return {"workflow_runs": self.runs, "total_count": len(self.runs)}
+        if path == "actions/runs/10/attempts/1/jobs?per_page=100":
+            return self.jobs
+        for sha, parent in self.parents.items():
+            if path == f"git/commits/{sha}":
+                return {"sha": sha, "parents": [{"sha": parent}, {"sha": "d" * 40}]}
+            if path == f"commits/{sha}/pulls?per_page=100":
+                return self.pulls[sha]
+        raise KeyError(path)
+
+    def mode(self):
+        return deploy_gate.deployment_mode(SHA, REPO, self.get)
+
+
+def test_automatic_deployment_checks_every_first_parent_since_verified_update():
+    history = History()
+    history.pulls[SHA][0]["merged_by"] = {"type": "Bot"}
+    assert history.mode() == "auto"
+    history.pulls[OTHER][0]["user"] = {"type": "User", "id": 42, "login": "other"}
+    history.pulls[OTHER][0]["merged_by"] = OWNER
+    assert history.mode() == "manual"
+
+
+@pytest.mark.parametrize("changes", [
+    {"user": None}, {"user": {**OWNER, "type": "Bot"}},
+    {"user": {**OWNER, "id": 42}}, {"user": {**OWNER, "login": "other"}},
+    {"head": {"repo": None}}, {"head": {"repo": {"full_name": "example/fork"}}},
+    {"merged_at": None}, {"merge_commit_sha": OTHER},
+])
+def test_untrusted_or_unproven_author_requires_approval(changes):
+    history = History()
+    history.pulls[SHA][0].update(changes)
+    assert history.mode() == "manual"
+
+
+@pytest.mark.parametrize("count", [0, 2, 100])
+def test_missing_ambiguous_or_truncated_pull_history_requires_approval(count):
+    history = History()
+    history.pulls[OTHER] = [merged_pr(OTHER)] * count
+    assert history.mode() == "manual"
+
+
+@pytest.mark.parametrize("part,changes", [
+    ("run", {"head_sha": OTHER}), ("run", {"display_title": f"Check deployment of {SHA}"}),
+    ("run", {"event": "push"}), ("run", {"head_branch": "feature"}),
+    ("run", {"workflow_id": 42}), ("run", {"path": ".github/workflows/other.yml"}),
+    ("run", {"conclusion": "failure"}), ("job", {"conclusion": "skipped"}),
+    ("job", {"name": "checks"}), ("step", {"conclusion": "skipped"}),
+    ("step", {"name": "Recheck main"}),
+])
+def test_only_a_proven_update_can_bound_the_release_history(part, changes):
+    history = History()
+    getattr(history, part).update(changes)
+    assert history.mode() == "manual"
+
+
+def test_missing_history_or_an_unreachable_baseline_requires_approval():
+    history = History()
+    del history.parents[OTHER]
+    assert history.mode() == "manual"
+    history.parents[OTHER] = SHA
+    assert history.mode() == "manual"
+
+
+def test_truncated_job_page_cannot_prove_an_update():
+    history = History()
+    history.jobs["total_count"] = 101
+    assert history.mode() == "manual"
+
+
+def test_history_limits_require_manual_review():
+    history = History()
+    history.runs = [{**history.run, "head_sha": "d" * 40}] * 50 + [history.run]
+    assert history.mode() == "manual"
+    history.runs = [history.run]
+    for index in range(30):
+        sha = f"{index:040x}"
+        history.parents[sha] = history.parents[SHA]
+        history.parents[SHA] = sha
+        history.pulls[sha] = [merged_pr(sha)]
+    assert history.mode() == "manual"
+
+
+def test_recheck_blocks_automatic_release_if_proof_disappears(tmp_path, monkeypatch):
+    history = History()
+    repo = Repository()
+    output = tmp_path / "output"
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setenv("GITHUB_SHA", SHA)
+    monkeypatch.setenv("RELEASE_SHA", SHA)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+
+    def api(args):
+        path = args[-1].removeprefix(f"repos/{REPO}/")
+        if path == "git/ref/heads/main" or "event=push" in path:
+            return json.dumps(repo.get(path))
+        return json.dumps(history.get(path))
+
+    monkeypatch.setattr(deploy_gate.subprocess, "check_output", api)
+    assert deploy_gate.main() == 0
+    assert output.read_text().splitlines() == ["state=ready", "mode=auto"]
+    monkeypatch.setenv("DEPLOY_MODE", "auto")
+    history.step["conclusion"] = "skipped"
+    assert deploy_gate.main() == 1
+    monkeypatch.setenv("DEPLOY_MODE", "manual")
+    assert deploy_gate.main() == 0
+    assert output.read_text().splitlines()[-2:] == ["state=ready", "mode=manual"]
+
+
+@pytest.mark.parametrize("changes,expected", [
+    ({}, True), ({"state": "rejected"}, False), ({"user": {**OWNER, "id": 42}}, False),
+    ({"environments": [{"name": "production"}]}, False),
+])
+def test_manual_approval_must_be_by_the_owner_for_the_approval_environment(changes, expected):
+    review = {"user": OWNER, "state": "approved", "environments": [{"name": "production-approval"}]}
+    review.update(changes)
+    assert deploy_gate.owner_approved([review]) is expected
+    assert not deploy_gate.owner_approved([])
+
+
+def test_missing_environment_review_stops_the_approval_job(monkeypatch):
+    monkeypatch.setenv("GITHUB_RUN_ID", "42")
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setenv("GITHUB_SHA", SHA)
+    monkeypatch.setenv("RELEASE_SHA", SHA)
+    reviews = []
+
+    def api(args):
+        assert args[-1] == f"repos/{REPO}/actions/runs/42/approvals"
+        return json.dumps(reviews)
+
+    monkeypatch.setattr(deploy_gate.subprocess, "check_output", api)
+    assert deploy_gate.main(["--approval"]) == 1
+    reviews.append({"user": OWNER, "state": "approved",
+                    "environments": [{"name": "production-approval"}]})
+    assert deploy_gate.main(["--approval"]) == 0
+
+
+def test_workflow_context_must_match_the_release(monkeypatch):
+    monkeypatch.setenv("GITHUB_SHA", OTHER)
+    monkeypatch.setenv("RELEASE_SHA", SHA)
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    assert deploy_gate.main() == 1
+
+
 def state(repo):
     return deploy_gate.state(SHA, "example/ledger", repo.get)
 
@@ -68,7 +248,7 @@ def test_later_completion_rechecks_the_triggering_merge_without_a_polling_deadli
     repo.runs["test.yml"][0].update(status="in_progress", conclusion=None)
     output = tmp_path / "output"
     monkeypatch.setenv("RELEASE_SHA", SHA)
-    monkeypatch.setenv("GITHUB_SHA", OTHER)  # workflow_run has a separate default-branch context
+    monkeypatch.setenv("GITHUB_SHA", SHA)
     monkeypatch.setenv("GITHUB_REPOSITORY", "example/ledger")
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
@@ -79,7 +259,7 @@ def test_later_completion_rechecks_the_triggering_merge_without_a_polling_deadli
     # The second push workflow can finish hours after the first one.
     repo.runs["test.yml"][0].update(status="completed", conclusion="success")
     assert deploy_gate.main() == 0
-    assert output.read_text().splitlines() == ["state=waiting", "state=ready"]
+    assert output.read_text().splitlines() == ["state=waiting", "state=ready", "mode=manual"]
 
 
 @pytest.mark.parametrize("changes", [

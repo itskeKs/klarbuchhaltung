@@ -27,9 +27,11 @@ On the first sign-in, complete the setup for that tenant's bookkeeping.
 
 Start with the provisioned stack above, all three existing containers, and a current backup. On the Docker host, use `docker compose ls` to identify the existing project. Confirm the absolute secrets directory used by its gateway and tenants. Keep these values across releases.
 
-In GitHub **Settings → Environments**, restrict `production` to the `main` branch. Set
-`itskeKs` as the sole required reviewer, allow self-review and disable administrator
-bypass of protection rules.
+In GitHub **Settings → Environments**, restrict both environments to the `main` branch.
+Configure `production-approval` with `itskeKs` as the sole required reviewer. Allow
+self-review and disable administrator bypass. Keep this environment free of credentials.
+Store the settings below only in `production`. Remove its required reviewer only after
+the new workflow is on `main` and the approval environment is protected.
 
 Give a dedicated SSH account on the existing host access to the stack's Docker daemon. Docker daemon access is host-administrative access. Install the public key for that account and verify the server's SSH host key fingerprint through the operator console.
 
@@ -43,9 +45,21 @@ Give a dedicated SSH account on the existing host access to the stack's Docker d
 
 Merge a pull request into `main`. Each time **Tests** or **Project Kit checks** finishes successfully for a push to `main`, **Actions → Deploy hosted ledger** checks the current merge SHA and the results of both workflows. If the other workflow is still running, its completion checks again.
 
-Once both workflows pass, the deploy job waits for `itskeKs` to approve the
-`production` environment in GitHub Actions. Check the SHA in the run name against the
-current `main` before approving. The job checks eligibility again after approval.
+The workflow requires the same SHA for the triggering push, workflow checkout and current
+`main`. It deploys automatically when every first-parent commit since a verified deployment
+matches exactly one pull request merged into `main` from this repository and opened by
+GitHub user `itskeKs` (ID 24968046). The author of the pull request determines eligibility.
+
+The workflow searches up to 30 commits and the 50 most recent successful deployment runs.
+It checks the run title and SHA, the successful deploy job and the successful **Update and
+verify the existing stack** step in that attempt. A skipped update cannot establish a baseline.
+If the history is missing, ambiguous or includes another author, a bot or a fork, the
+`production-approval` job waits for `itskeKs`. Compare the SHA in the run name with current
+`main` and review all intervening changes before approving. The job verifies the recorded
+owner review for this run before the deploy job can access `production`.
+
+Protect changes to the deployment workflow and scripts through review before merging.
+The workflow on `main` controls access to the production environment.
 
 Deployments run one at a time. The runner builds the selected checkout on the host and checks eligibility again before updating the gateway and both tenants. It compares their existing mounts before replacing containers. The run summary reports the deployed SHA after the three running image IDs match, both tenants answer and the public HTTPS login form loads.
 
@@ -54,6 +68,7 @@ For the first live check, compare the SHA in the run summary with the merge comm
 ### Failed or superseded runs
 
 - **Checks missing, failed or cancelled.** Inspect the two push runs for that exact SHA. Re-run a failed or cancelled push workflow after fixing the cause. Completion checks both results again. A missing push run prevents release, and a superseded revision skips the update.
+- **Approval missing or rejected.** Inspect the environment protection rules and review history for this run. If GitHub created an unprotected environment automatically, restore the required reviewer before retrying. The deployment requires a recorded approval from `itskeKs` for `production-approval`.
 - **Connection, build or mount check failed.** Check the pinned SSH host key, environment settings, Docker access and the existing mounts. Correct the cause and retry the current merge's run. Keep the provisioned secrets and named volumes in place.
 - **Update or verification failed.** Some containers may already be on the new revision. On the host, inspect `docker compose -f compose.hosted.yml ps` under the original project and environment, then check the public login page and the affected service logs privately. Retry once the cause is corrected. For a code rollback, merge a revert so its own checked SHA deploys. Consult the backup procedure below before any data recovery.
 

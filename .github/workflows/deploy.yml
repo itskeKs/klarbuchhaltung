@@ -20,13 +20,17 @@ jobs:
     if: >-
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.conclusion == 'success'
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_sha == github.sha &&
+      github.workflow_sha == github.sha
     runs-on: ubuntu-latest
     outputs:
       state: ${{ steps.check.outputs.state }}
+      mode: ${{ steps.check.outputs.mode }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
       - name: Check both push workflows for the merged revision
         id: check
@@ -34,9 +38,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/deploy_gate.py
 
-  deploy:
+  approval:
     needs: checks
-    if: needs.checks.outputs.state == 'ready'
+    if: >-
+      needs.checks.result == 'success' &&
+      needs.checks.outputs.state == 'ready' &&
+      needs.checks.outputs.mode == 'manual'
+    runs-on: ubuntu-latest
+    environment:
+      name: production-approval
+      deployment: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - name: Verify the owner approved this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/deploy_gate.py --approval
+
+  deploy:
+    needs: [checks, approval]
+    if: >-
+      !cancelled() &&
+      needs.checks.result == 'success' &&
+      needs.checks.outputs.state == 'ready' &&
+      ((needs.checks.outputs.mode == 'auto' && needs.approval.result == 'skipped') ||
+       (needs.checks.outputs.mode == 'manual' && needs.approval.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -51,12 +80,13 @@ jobs:
       KLAR_SECRETS_DIR: ${{ vars.KLAR_SECRETS_DIR }}
       KLAR_PUBLIC_ORIGIN: https://buha.fogu.app
       KLAR_HOSTED_IMAGE: klarbuchhaltung-hosted:${{ github.event.workflow_run.head_sha }}
+      DEPLOY_MODE: ${{ needs.checks.outputs.mode }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
-      - name: Recheck main after environment approval
+      - name: Recheck main and deployment eligibility
         id: current
         env:
           GH_TOKEN: ${{ github.token }}

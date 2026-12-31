@@ -115,9 +115,11 @@ outcome and links to any follow-up findings in the merge comment.
 ## Production approval
 
 After a merge, the hosted deployment workflow checks both push workflows on `main`.
-Only the fork maintainer, `itskeKs`, can grant the separate production deployment
-approval in GitHub Actions.
-Releases, production access and provider activity also require separate authorization.
+It deploys automatically when every merge since a verified deployment is a same-repository
+pull request opened by the fork maintainer, `itskeKs`. Otherwise the maintainer must approve
+the run through `production-approval` in GitHub Actions. Review changes to deployment
+workflows and scripts before merging because they control access to production credentials.
+Other releases, production access and provider activity require separate authorization.
 See the [hosted deployment guide](hosted/README.md#deploy-merges-to-buhafoguapp).
 
 Find the architecture, feature catalog and operations references in the
