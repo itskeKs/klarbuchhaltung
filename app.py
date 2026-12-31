@@ -993,7 +993,7 @@ def zahlungen_set(tid):
             flash("Keine Aktion gewählt.", "error")
     except ValueError as exc:
         flash(str(exc), "error")
-    return redirect(url_for("zahlungen", filter=f.get("back", "all"), q=f.get("q") or None))
+    return redirect(url_for("zahlungen", p=request.args.get("p"), filter=f.get("back", "all"), q=f.get("q") or None))
 
 
 @app.route("/zahlungen/tx/<int:tid>/split", methods=["POST"])
