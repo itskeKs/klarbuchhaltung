@@ -13,7 +13,7 @@ Use Python 3.13, Git 2.31 or later, Bash and Make. From the checkout root on mac
 
 ```sh
 python3.13 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt -r hosted/requirements.txt pytest
+.venv/bin/python -m pip install -r requirements.txt -r hosted/requirements.txt pytest PyYAML
 make hooks
 make test
 ```
@@ -115,6 +115,7 @@ outcome and links to any follow-up findings in the merge comment.
 ## Production approval
 
 After a merge, the hosted deployment workflow checks both push workflows on `main`.
+The repository owner must trigger the upstream workflow and the deployment run, including retries.
 It deploys automatically when every merge since a verified deployment is a same-repository
 pull request opened by the fork maintainer, `itskeKs`. Otherwise the maintainer must approve
 the run through `production-approval` in GitHub Actions. Review changes to deployment
