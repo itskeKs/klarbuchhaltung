@@ -75,6 +75,27 @@ def test_cli_pay_unbekannte_rechnung(capsys, sandbox):
         run(capsys, "pay", "invoice", "gibtsnicht")
 
 
+def test_cli_payment_rejects_ambiguous_invoice_number(capsys, conn, cfg, make_invoice, customer, sumup_csv):
+    invoice = make_invoice(customer=customer)
+    header, _, second = sumup_csv.splitlines()
+    text = header + "\n" + second.replace("TEST-002", str(invoice["id"]))
+    core.import_invoices_csv(conn, cfg, text, render=False)
+    with pytest.raises(SystemExit, match="mehrdeutig"):
+        run(capsys, "payment", str(invoice["id"]), "--date", "2026-10-10")
+    assert all(not row["paid_date"] for row in core.list_invoices(conn))
+    assert not core.list_transactions(conn)
+
+
+@pytest.mark.pdf
+def test_cli_invoice_pdf_accepts_nonpadded_date(capsys, conn):
+    from pypdf import PdfReader
+
+    run(capsys, "invoice", "--customer", "ACME", "--date", "2026-1-2", "--item", "X|1||100|19")
+    invoice, = core.list_invoices(conn)
+    pdf = PdfReader(core.abs_pfad(invoice["pdf_path"]))
+    assert "Payment within 14 days" in pdf.pages[0].extract_text()
+
+
 def test_cli_payment_legt_buchung_an(capsys, sandbox):
     run(capsys, "invoice", "--customer", "ACME", "--kind", "domestic", "--date", "2026-03-10",
         "--item", "X|1||100|19", "--no-pdf")

@@ -446,12 +446,7 @@ def _doc_view(conn, d) -> dict:
 
 def _need_invoice(conn, ident):
     """Rechnung über Nummer oder ID holen – wirft, damit dispatch einen Fehler zurückgibt."""
-    inv = core.get_invoice_by_number(conn, str(ident))
-    if inv is None and str(ident).isdigit():
-        inv = core.get_invoice(conn, int(ident))
-    if inv is None:
-        raise ValueError(f"Rechnung '{ident}' nicht gefunden.")
-    return inv
+    return core.find_invoice(conn, ident)
 
 
 def _need_tx(conn, tx_id: int):

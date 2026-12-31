@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import tomllib
+import unicodedata
 from collections import Counter, defaultdict, namedtuple
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from hashlib import sha256
@@ -1501,11 +1504,20 @@ def customer_kind(cust) -> str | None:
     return None
 
 
+class InvoiceNumberExists(ValueError):
+    """An import can skip an exact repeat, but a conflicting PDF name is an error."""
+
+
+def _invoice_pdf_key(number: str) -> str:
+    return unicodedata.normalize("NFD", number).casefold()
+
+
 def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
                    service_from: str, service_to: str | None,
                    items: list[dict], notes: str | None = None,
                    number: str | None = None, paid_date: str | None = None,
-                   render: bool = True, supply_type: str | None = None):
+                   render: bool = True, supply_type: str | None = None,
+                   imported_due_date: str | None = None):
     """items: [{description, quantity, unit, unit_price, vat_rate}] – Beträge als str/Decimal.
     number: bestehende Nummer übernehmen (Import); sonst automatisch je Monat.
     paid_date: falls schon bezahlt. render: PDF erzeugen (beim Import optional).
@@ -1552,36 +1564,49 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
 
     issue_d = datetime.strptime(issue_date, "%Y-%m-%d").date()
     terms = int(cfg["invoice"].get("payment_terms_days", 14))
-    due = (issue_d + timedelta(days=terms)).isoformat()
-    if number:
-        year, month, seq = parse_invoice_number(number)
-    else:
-        number, seq = next_invoice_number(conn, issue_d.year, issue_d.month)
-        year, month = issue_d.year, issue_d.month
-    if conn.execute("SELECT 1 FROM invoices WHERE number = ?", (number,)).fetchone():
-        raise ValueError(f"Rechnungsnummer {number} existiert bereits.")
+    due = imported_due_date or (issue_d + timedelta(days=terms)).isoformat()
+    # Reserve the PDF name and insert the invoice under the same SQLite write lock.
+    # Leave an existing caller transaction intact if validation fails.
+    owns_transaction = not conn.in_transaction
+    if owns_transaction:
+        conn.execute("BEGIN IMMEDIATE")
+    with conn if owns_transaction else nullcontext():
+        if imported_due_date and number and not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{4,18}", number):
+            # Only numbers in the local scheme reserve a monthly sequence number.
+            year, month, seq = issue_d.year, issue_d.month, 0
+        elif number:
+            year, month, seq = parse_invoice_number(number)
+        else:
+            number, seq = next_invoice_number(conn, issue_d.year, issue_d.month)
+            year, month = issue_d.year, issue_d.month
+        if get_invoice_by_number(conn, number):
+            raise InvoiceNumberExists(f"Rechnungsnummer {number} existiert bereits.")
+        key = _invoice_pdf_key(number)
+        if any(_invoice_pdf_key(row[0]) == key for row in conn.execute("SELECT number FROM invoices")):
+            raise ValueError("Rechnungsnummer prüfen. Der PDF-Dateiname ist bereits vergeben.")
 
-    cur_ = conn.execute(
-        """INSERT INTO invoices
-           (number, year, month, seq, customer_id, customer_name, customer_address,
-            customer_vat_id, issue_date, service_from, service_to, due_date, paid_date,
-            kind, net, vat, gross, notes, pdf_path, created_at, supply_type)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?)""",
-        (number, year, month, seq, cust["id"], cust["name"],
-         cust["address"], cust["vat_id"], issue_date, service_from,
-         service_to or None, due, paid_date or None, kind, float(net), float(vat),
-         float(gross), notes or None, _now(), supply),
-    )
-    invoice_id = cur_.lastrowid
-    for i in norm:
-        conn.execute(
-            """INSERT INTO invoice_items
-               (invoice_id, description, quantity, unit, unit_price, vat_rate, line_net)
-               VALUES (?,?,?,?,?,?,?)""",
-            (invoice_id, i["description"], float(i["quantity"]), i["unit"],
-             float(i["unit_price"]), i["vat_rate"], float(i["line_net"])),
+        cur_ = conn.execute(
+            """INSERT INTO invoices
+               (number, year, month, seq, customer_id, customer_name, customer_address,
+                customer_vat_id, issue_date, service_from, service_to, due_date, paid_date,
+                kind, net, vat, gross, notes, pdf_path, created_at, supply_type)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?)""",
+            (number, year, month, seq, cust["id"], cust["name"],
+             cust["address"], cust["vat_id"], issue_date, service_from,
+             service_to or None, due, paid_date or None, kind, float(net), float(vat),
+             float(gross), notes or None, _now(), supply),
         )
-    conn.commit()
+        invoice_id = cur_.lastrowid
+        for i in norm:
+            conn.execute(
+                """INSERT INTO invoice_items
+                   (invoice_id, description, quantity, unit, unit_price, vat_rate, line_net)
+                   VALUES (?,?,?,?,?,?,?)""",
+                (invoice_id, i["description"], float(i["quantity"]), i["unit"],
+                 float(i["unit_price"]), i["vat_rate"], float(i["line_net"])),
+            )
+        if not owns_transaction:
+            conn.commit()
 
     invoice = conn.execute("SELECT * FROM invoices WHERE id = ?", (invoice_id,)).fetchone()
     if render:
@@ -1601,6 +1626,19 @@ def get_invoice(conn, invoice_id: int):
 
 def get_invoice_by_number(conn, number: str):
     return conn.execute("SELECT * FROM invoices WHERE number = ?", (number,)).fetchone()
+
+
+def find_invoice(conn, ident):
+    """Resolve a number or ID from one snapshot and reject conflicting matches."""
+    number = str(ident)
+    invoice_id = str(int(number)) if number.isdecimal() else None
+    matches = conn.execute("SELECT * FROM invoices WHERE number = ? OR id = ?",
+                           (number, invoice_id)).fetchall()
+    if len(matches) > 1:
+        raise ValueError(f"Rechnung '{number}' ist mehrdeutig. Bitte eine eindeutige Rechnungsnummer oder ID angeben.")
+    if not matches:
+        raise ValueError(f"Rechnung '{number}' nicht gefunden.")
+    return matches[0]
 
 
 def get_invoice_items(conn, invoice_id: int) -> list:
@@ -4992,12 +5030,84 @@ def set_customer_email(conn, customer_id: int, email: str) -> None:
     conn.commit()
 
 
+_SUMUP_PAYMENT = "Zahlungen (methode, betrag, datum, hinweise)"
+
+
+def _import_sumup(conn, cfg, reader, render):
+    result = {"created": [], "skipped": [], "errors": []}
+    for row in reader:
+        fields = {key: (value or "").strip() for key, value in row.items() if key}
+        number = fields.get("Rechnungsnr.")
+        try:
+            if None in row or None in row.values() or len(fields) != len(reader.fieldnames):
+                raise ValueError("Spalten prüfen und Texte mit Semikolon in Anführungszeichen setzen.")
+            if not number or len(number) > 80 or re.search(r"[/\\\x00-\x1f]", number):
+                raise ValueError("Bitte eine gültige Rechnungsnummer ohne Pfad angeben.")
+            if get_invoice_by_number(conn, number):
+                result["skipped"].append(f"Rechnungsnummer {number} existiert bereits.")
+                continue
+            if fields.get("Währung") != "EUR" or fields.get("Land") != "DE" or fields.get("Zone") != "Inland":
+                raise ValueError("Nur Rechnungen aus dem Inland (DE) in EUR werden unterstützt.")
+            for key in ("Datum", "Fälligkeitsdatum", "Kunde", "Beschreibung"):
+                if not fields.get(key):
+                    raise ValueError(f"{key} fehlt.")
+            issue = _parse_date_any(fields["Datum"])
+            due = _parse_date_any(fields["Fälligkeitsdatum"])
+            amounts = []
+            for key in ("Nettobetrag", "USt.-Betrag", "Gesamtbetrag"):
+                raw = fields.get(key, "")
+                if len(raw) > 24 or not re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)(?:,[0-9]{1,2})?", raw):
+                    raise ValueError(f"{key} prüfen (z. B. 119,00).")
+                amounts.append(Decimal(raw.replace(".", "").replace(",", ".")))
+            net, vat, gross = amounts
+            if net <= 0 or vat != money(net * 19 / 100):
+                raise ValueError("Nettobetrag und USt.-Betrag prüfen. Unterstützt werden 19 % USt.")
+            if gross != net + vat:
+                raise ValueError("Gesamtbetrag muss Nettobetrag plus USt.-Betrag entsprechen.")
+            if any(money(float(amount)) != amount for amount in amounts):
+                raise ValueError("Beträge prüfen. Die Rechnung kann nicht centgenau gespeichert werden.")
+
+            status = fields.get("Zahlungsstatus")
+            payment = fields.get(_SUMUP_PAYMENT, "")
+            paid = None
+            if status == "Vollständig bezahlt":
+                # Only the first three fields are structured. Notes may contain CSV delimiters.
+                parts = [part.strip() for part in payment.split(",", 3)]
+                if len(parts) < 3 or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", parts[2]):
+                    raise ValueError("Zahlungsdatum fehlt oder ist ungültig (JJJJ-MM-TT).")
+                if not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,2})? EUR", parts[1]) or Decimal(parts[1][:-4]) != gross:
+                    raise ValueError("Zahlung muss dem Gesamtbetrag in EUR entsprechen.")
+                paid = _parse_date_any(parts[2])
+            elif status != "Unbezahlt" or payment:
+                raise ValueError("Zahlungsstatus prüfen. Nur „Unbezahlt“ ohne Zahlung oder „Vollständig bezahlt“ möglich.")
+            _guard_open_period(issue, "Rechnungsimport")
+            _guard_open_period(paid, "Zahlungsimport")
+            customer = resolve_or_create_customer(conn, fields["Kunde"], "", None)
+            if customer_kind(customer) not in (None, "domestic"):
+                raise ValueError("USt-IdNr. des Kunden prüfen. Nur Inland wird unterstützt.")
+            item = {"description": fields["Beschreibung"], "unit_price": net, "vat_rate": 19}
+            create_invoice(conn, cfg, customer=customer, kind="domestic", issue_date=issue,
+                           service_from=issue, service_to=None, items=[item], number=number,
+                           paid_date=paid, imported_due_date=due, render=render)
+            result["created"].append(number)
+        except InvoiceNumberExists as exc:
+            result["skipped"].append(str(exc))
+        except ValueError as exc:
+            result["errors"].append(f"{number or f'Zeile {reader.line_num}'}: {exc}")
+    return result
+
+
 def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
     """CSV einlesen. Zeilen mit gleicher 'number' werden zu einer Rechnung (mehrere Positionen)
     zusammengefasst; Zeilen ohne 'number' sind je eine eigene Rechnung."""
     import csv
     import io
     from collections import OrderedDict
+
+    text = text.removeprefix("\ufeff")
+    sumup = csv.DictReader(io.StringIO(text), delimiter=";")
+    if {"Rechnungsnr.", "Datum", "Zahlungsstatus"} <= set(sumup.fieldnames or []):
+        return _import_sumup(conn, cfg, sumup, render)
 
     try:
         delim = csv.Sniffer().sniff(text[:2048], delimiters=",;\t").delimiter
@@ -5061,12 +5171,8 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
                 service_from=service_from, service_to=service_to, items=items,
                 number=num or None, paid_date=paid_date, render=render)
             created.append(inv["number"])
-        except ValueError as e:
-            msg = str(e)
-            if "existiert bereits" in msg:
-                skipped.append(f"{num or '(auto)'}: {msg}")
-            else:
-                errors.append(f"{num or '(auto)'}: {msg}")
+        except InvoiceNumberExists as e:
+            skipped.append(f"{num or '(auto)'}: {e}")
         except Exception as e:  # noqa
             errors.append(f"{num or '(auto)'}: {e}")
     return {"created": created, "skipped": skipped, "errors": errors}
@@ -5795,7 +5901,9 @@ def render_invoice_pdf(cfg, invoice, items) -> Path:
     pdf.cell(40, 6, T(cur(invoice["gross"])), align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.ln(6)
 
-    para(5, L["payment"].format(days=cfg["invoice"].get("payment_terms_days", 14)), size=9)
+    issue = datetime.strptime(invoice["issue_date"], "%Y-%m-%d").date()
+    days = (date.fromisoformat(invoice["due_date"]) - issue).days
+    para(5, L["payment"].format(days=days), size=9)
     pdf.ln(1)
     # Der Pflichthinweis hängt am Tatbestand: Warenlieferung ins EU-Ausland ist eine steuerfreie
     # innergemeinschaftliche Lieferung, keine Reverse-Charge-Leistung.

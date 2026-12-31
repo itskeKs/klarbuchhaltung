@@ -94,6 +94,17 @@ def test_get_invoice_varianten(conn, customer, make_invoice):
     assert core.get_invoice(conn, inv["id"])["number"] == inv["number"]
     assert core.get_invoice_by_number(conn, inv["number"])["id"] == inv["id"]
     assert core.get_invoice_by_number(conn, "gibt-es-nicht") is None
+    assert core.find_invoice(conn, str(inv["id"]))["number"] == inv["number"]
+
+
+def test_duplicate_invoice_preserves_pending_caller_changes(conn, customer, make_invoice):
+    invoice = make_invoice(customer=customer)
+    conn.execute("UPDATE customers SET name = ? WHERE id = ?", ("New name", customer["id"]))
+    with pytest.raises(ValueError, match="existiert bereits"):
+        make_invoice(customer=customer, number=invoice["number"])
+    assert conn.in_transaction
+    assert core.get_customer(conn, customer["id"])["name"] == "New name"
+    conn.rollback()
 
 
 def test_get_invoice_items(conn, customer, make_invoice):
