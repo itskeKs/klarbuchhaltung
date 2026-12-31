@@ -1,12 +1,14 @@
 """The deploy gate uses only merged main revisions and their push workflows."""
 
 import json
+import re
 from html.parser import HTMLParser
 from http.client import HTTPConnection
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from scripts import deploy_gate, deploy_hosted
 
@@ -17,6 +19,126 @@ BASELINE = "c" * 40
 REPO = "itskeKs/klarbuchhaltung"
 OWNER = {"type": "User", "id": 24968046, "login": "itskeKs"}
 WORKFLOWS = ("test.yml", "tests-on-pr.yaml")
+
+
+DEPLOY_SECRETS = {"DEPLOY_SSH_KEY", "DEPLOY_KNOWN_HOSTS"}
+SECRET_ACCESS = re.compile(
+    r"""\bsecrets\b(?:\s*(?:\.\s*(\w+)|\[\s*['"](\w+)['"]\s*\]))?""", re.IGNORECASE
+)
+OWNER_GUARD = "github.triggering_actor == github.repository_owner"
+
+
+def _reads_deploy_secret(value):
+    if isinstance(value, dict):
+        return any(_reads_deploy_secret(item) for item in value.values())
+    if isinstance(value, list):
+        return any(_reads_deploy_secret(item) for item in value)
+    if not isinstance(value, str):
+        return False
+    for expression in re.findall(r"\$\{\{(.*?)\}\}", value, re.DOTALL):
+        for match in SECRET_ACCESS.finditer(expression):
+            name = match.group(1) or match.group(2)
+            # Dynamic indexing and the entire secrets context may expose either key.
+            if name is None or name.upper() in DEPLOY_SECRETS:
+                return True
+    return False
+
+
+def _requires_guard(condition, guard):
+    # Only a mandatory top-level conjunct can protect every branch of the condition.
+    expression = condition.strip().removeprefix("${{").removesuffix("}}")
+    expression = re.sub(r"'(?:''|[^'])*'", "''", expression)
+    depth = 0
+    terms = []
+    start = 0
+    for token in re.finditer(r"\(|\)|&&|\|\|", expression):
+        operator = token.group()
+        if operator == "(":
+            depth += 1
+        elif operator == ")":
+            depth -= 1
+        elif depth == 0:
+            if operator == "||":
+                return False
+            terms.append(expression[start:token.start()])
+            start = token.end()
+    terms.append(expression[start:])
+    return depth == 0 and any(" ".join(term.split()) == guard for term in terms)
+
+
+def _check_deploy_job(job):
+    if job.get("secrets") != "inherit" and not _reads_deploy_secret(job):
+        return
+    environment = job.get("environment")
+    if isinstance(environment, dict):
+        environment = environment.get("name")
+    assert environment == "production", "Deployment secrets require the production environment"
+    assert _requires_guard(job.get("if", ""), OWNER_GUARD), "Deployment secrets require the triggering owner"
+
+
+def _check_workflow(workflow):
+    if _reads_deploy_secret(workflow.get("env")):
+        raise AssertionError("Deployment secrets must be scoped to a production job")
+    for name, job in workflow["jobs"].items():
+        try:
+            _check_deploy_job(job)
+        except AssertionError as error:
+            raise AssertionError(f"job {name}: {error}") from None
+
+
+def test_workflow_jobs_protect_deployment_secrets():
+    workflows = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+    for path in sorted([*workflows.glob("*.yml"), *workflows.glob("*.yaml")]):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        try:
+            _check_workflow(workflow)
+        except AssertionError as error:
+            pytest.fail(f"{path.name} {error}", pytrace=False)
+
+
+def test_deployment_checks_require_owner_triggered_push_workflow():
+    path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "deploy.yml"
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert _requires_guard(
+        workflow["jobs"]["checks"]["if"],
+        "github.event.workflow_run.triggering_actor.login == github.repository_owner",
+    )
+
+
+@pytest.mark.parametrize("environment,condition", [
+    (None, OWNER_GUARD),
+    ("production-approval", OWNER_GUARD),
+    ("production", ""),
+    ("production", f"{OWNER_GUARD} && auto || manual"),
+    ("production", f"auto || manual && {OWNER_GUARD}"),
+    ("production", f"({OWNER_GUARD} || auto) && manual"),
+])
+def test_deployment_secret_guard_rejects_unguarded_jobs(environment, condition):
+    job = {
+        "environment": environment,
+        "if": condition,
+        "steps": [{"env": {"KEY": "${{ secrets['DEPLOY_SSH_KEY'] }}"}}],
+    }
+    with pytest.raises(AssertionError):
+        _check_deploy_job(job)
+
+
+@pytest.mark.parametrize("expression", [
+    "${{ secrets.DEPLOY_SSH_KEY }}",
+    "${{ secrets[ 'deploy_known_hosts' ] }}",
+    "${{ secrets[inputs.key] }}",
+    "${{ toJSON(secrets) }}",
+])
+def test_deployment_secrets_cannot_be_shared_across_jobs(expression):
+    with pytest.raises(AssertionError, match="scoped"):
+        _check_workflow({"env": {"KEY": expression}, "jobs": {}})
+    with pytest.raises(AssertionError, match="production"):
+        _check_deploy_job({"env": {"KEY": expression}})
+
+
+def test_inherited_secrets_require_the_same_deployment_guard():
+    with pytest.raises(AssertionError, match="triggering owner"):
+        _check_deploy_job({"environment": "production", "secrets": "inherit"})
 
 
 def test_public_landing_page_links_to_browser_sign_in_and_hosted_setup():
