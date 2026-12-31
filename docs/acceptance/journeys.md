@@ -82,7 +82,13 @@ net contribution and EUR 19.00 VAT for the payment.
 
 **Browser checks** Invoice list and the payment assignment at desktop width and 360 px.
 
-**Automated coverage** [Invoices](../../tests/test_invoices.py) and
+**Paid CSV import** In a fresh ledger, book EUR 119.00 on 10 October 2026 as domestic
+income at 19% with description `TEST-001 Müller GmbH`. Import the paid SumUp invoice
+TEST-001 twice. After each upload, October shows one journal entry, EUR 100.00 net,
+EUR 19.00 VAT and EUR 119.00 gross.
+
+**Automated coverage** [Paid imports](../../tests/test_fx_import.py),
+[invoices](../../tests/test_invoices.py) and
 [hosted assignment and reporting](../../tests/test_hosted.py).
 
 ## 5. Retrieve a private receipt

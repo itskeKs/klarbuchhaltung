@@ -1517,7 +1517,7 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
                    items: list[dict], notes: str | None = None,
                    number: str | None = None, paid_date: str | None = None,
                    render: bool = True, supply_type: str | None = None,
-                   imported_due_date: str | None = None):
+                   imported_due_date: str | None = None, _payment_references=None):
     """items: [{description, quantity, unit, unit_price, vat_rate}] – Beträge als str/Decimal.
     number: bestehende Nummer übernehmen (Import); sonst automatisch je Monat.
     paid_date: falls schon bezahlt. render: PDF erzeugen (beim Import optional).
@@ -1571,6 +1571,7 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
     if owns_transaction:
         conn.execute("BEGIN IMMEDIATE")
     with conn if owns_transaction else nullcontext():
+        supplied_number = number
         if imported_due_date and number and not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{4,18}", number):
             # Only numbers in the local scheme reserve a monthly sequence number.
             year, month, seq = issue_d.year, issue_d.month, 0
@@ -1585,6 +1586,13 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
         if any(_invoice_pdf_key(row[0]) == key for row in conn.execute("SELECT number FROM invoices")):
             raise ValueError("Rechnungsnummer prüfen. Der PDF-Dateiname ist bereits vergeben.")
 
+        receipt = None
+        if _payment_references is not None and paid_date:
+            _guard_open_period(issue_date, "Rechnungsimport")
+            _guard_open_period(paid_date, "Zahlungsimport")
+            if supplied_number:
+                receipt = _paid_import_receipt(conn, number, _payment_references, paid_date, gross, norm)
+
         cur_ = conn.execute(
             """INSERT INTO invoices
                (number, year, month, seq, customer_id, customer_name, customer_address,
@@ -1593,7 +1601,7 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?)""",
             (number, year, month, seq, cust["id"], cust["name"],
              cust["address"], cust["vat_id"], issue_date, service_from,
-             service_to or None, due, paid_date or None, kind, float(net), float(vat),
+             service_to or None, due, None if receipt else paid_date or None, kind, float(net), float(vat),
              float(gross), notes or None, _now(), supply),
         )
         invoice_id = cur_.lastrowid
@@ -1605,6 +1613,8 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
                 (invoice_id, i["description"], float(i["quantity"]), i["unit"],
                  float(i["unit_price"]), i["vat_rate"], float(i["line_net"])),
             )
+        if receipt:
+            _assign_tx_invoice(conn, receipt["id"], invoice_id)
         if not owns_transaction:
             conn.commit()
 
@@ -4890,6 +4900,11 @@ def suggestion_for(rules_map: dict, description: str):
 
 
 def link_tx_invoice(conn, tx_id: int, invoice_id: int) -> None:
+    _assign_tx_invoice(conn, tx_id, invoice_id)
+    conn.commit()
+
+
+def _assign_tx_invoice(conn, tx_id: int, invoice_id: int) -> None:
     t = get_transaction(conn, tx_id)
     if t and t["category"] in TAXABLE_BANK_INCOME:
         _guard_open_period(t["date"], "Umbuchen")
@@ -4899,7 +4914,6 @@ def link_tx_invoice(conn, tx_id: int, invoice_id: int) -> None:
     conn.execute("UPDATE transactions SET invoice_id = ?, category = 'einnahme_rechnung' WHERE id = ?",
                  (invoice_id, tx_id))
     conn.execute("UPDATE invoices SET paid_date = ? WHERE id = ?", (t["date"], invoice_id))
-    conn.commit()
 
 
 def create_expense_from_tx(conn, tx_id: int, category: str, vat_rate,
@@ -5033,9 +5047,46 @@ def set_customer_email(conn, customer_id: int, email: str) -> None:
 _SUMUP_PAYMENT = "Zahlungen (methode, betrag, datum, hinweise)"
 
 
+def _payment_references(invoices):
+    """Index the whole upload so CSV row order cannot decide ownership."""
+    references = defaultdict(set)
+    for number, customer in invoices:
+        if number:
+            for ref in (number, f"{number} {customer}", f"{customer} {number}"):
+                references[ref].add(number)
+    return references
+
+
+def _paid_import_receipt(conn, number, references, paid_date, gross, items):
+    """Match a complete payment reference under the invoice insertion lock."""
+    matches = [
+        tx for tx in conn.execute(
+            """SELECT id, category, amount, description FROM transactions
+               WHERE date = ? AND currency = 'EUR' AND amount > 0
+                 AND invoice_id IS NULL AND expense_id IS NULL""", (paid_date,))
+        if tx["category"] in TAXABLE_BANK_INCOME and money(tx["amount"]) == gross
+        and number in references.get((tx["description"] or "").strip(), ())
+    ]
+    if len(matches) > 1:
+        raise ValueError("Mehrere passende Einnahmen gefunden. Bitte die Zahlungen prüfen.")
+    if not matches:
+        return None
+    if len(references[matches[0]["description"].strip()]) > 1:
+        raise ValueError("Die Zahlung passt zu mehreren Rechnungen. Bitte den Verwendungszweck prüfen.")
+    rate = TAXABLE_BANK_INCOME[matches[0]["category"]][0]
+    if any(item["vat_rate"] != rate for item in items):
+        raise ValueError("Der Steuersatz der Einnahme weicht ab. Bitte die Zahlung prüfen.")
+    return matches[0]
+
+
 def _import_sumup(conn, cfg, reader, render):
     result = {"created": [], "skipped": [], "errors": []}
-    for row in reader:
+    rows = [(reader.line_num, row) for row in reader]
+    references = _payment_references(
+        ((row.get("Rechnungsnr.") or "").strip(), (row.get("Kunde") or "").strip())
+        for _, row in rows if (row.get("Zahlungsstatus") or "").strip() == "Vollständig bezahlt"
+    )
+    for line_num, row in rows:
         fields = {key: (value or "").strip() for key, value in row.items() if key}
         number = fields.get("Rechnungsnr.")
         try:
@@ -5088,12 +5139,12 @@ def _import_sumup(conn, cfg, reader, render):
             item = {"description": fields["Beschreibung"], "unit_price": net, "vat_rate": 19}
             create_invoice(conn, cfg, customer=customer, kind="domestic", issue_date=issue,
                            service_from=issue, service_to=None, items=[item], number=number,
-                           paid_date=paid, imported_due_date=due, render=render)
+                           paid_date=paid, imported_due_date=due, render=render, _payment_references=references)
             result["created"].append(number)
         except InvoiceNumberExists as exc:
             result["skipped"].append(str(exc))
         except ValueError as exc:
-            result["errors"].append(f"{number or f'Zeile {reader.line_num}'}: {exc}")
+            result["errors"].append(f"{number or f'Zeile {line_num}'}: {exc}")
     return result
 
 
@@ -5133,6 +5184,10 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
             loose.append([row])
     batches = list(groups.items()) + [("", grp) for grp in loose]
 
+    references = _payment_references(
+        (num, (rows[0].get(fieldmap.get("customer_name", "")) or "").strip())
+        for num, rows in batches if (rows[0].get(fieldmap.get("paid_date", "")) or "").strip()
+    )
     created, skipped, errors = [], [], []
     for num, rows in batches:
         head = rows[0]
@@ -5169,7 +5224,7 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
             inv = create_invoice(
                 conn, cfg, customer=customer, kind=kind, issue_date=issue_date,
                 service_from=service_from, service_to=service_to, items=items,
-                number=num or None, paid_date=paid_date, render=render)
+                number=num or None, paid_date=paid_date, render=render, _payment_references=references)
             created.append(inv["number"])
         except InvoiceNumberExists as e:
             skipped.append(f"{num or '(auto)'}: {e}")

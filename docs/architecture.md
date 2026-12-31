@@ -43,6 +43,16 @@ The selected treatment contributes once, in accordance with the configured timin
 VAT basis. Preserve closed periods and keep a failed import from producing partial or
 unconverted ledger entries.
 
+For a paid SumUp or Klar CSV invoice with an explicit number, the import checks direct
+taxable EUR receipts on the payment date for the same gross amount. The entire payment
+description must match the invoice number alone or the number and customer name in
+either order, separated by a space. Amount alone never identifies the payment.
+A unique match with the same VAT rate is assigned in the invoice insertion transaction.
+If several receipts match one invoice, several invoice numbers match one receipt,
+or the VAT rate conflicts, the affected invoices are rejected and receipts stay unchanged.
+Check the original bookings before retrying. Repeated invoice numbers are skipped.
+A reference outside these forms requires manual reconciliation before import.
+
 ## Storage and compatibility
 
 A source run defaults to the checkout for data unless `BB_HOME` is set. Local profiles have

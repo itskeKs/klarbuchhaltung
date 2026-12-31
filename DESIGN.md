@@ -106,7 +106,8 @@ narrower booking case, such as **Steuersatz laut Rechnung** for utility expenses
 
 On **Import**, distinguish the Klar template columns from the German SumUp export.
 Explain the single summary item, domestic EUR and 19% VAT limits, and supported payment
-states alongside the upload control.
+states alongside the upload control. For a paid invoice with multiple matching receipts
+or a conflicting VAT rate, name the affected invoice and ask the user to check the payments.
 
 Show **E-Mail vorbereiten** on outgoing invoices with a PDF. Prefill the recipient when
 available, open the draft in the user's email application and offer a PDF download to attach.
