@@ -181,6 +181,67 @@ def test_touch_invoice_item_and_submit(phone, conn):
     assert core.list_invoices(conn)[0]["gross"] == 119
 
 
+def test_touch_assign_payment_keeps_filter_without_navigation(phone, conn):
+    debit = core.create_manual_transaction(conn, DAY, "Büromaterial", -23)
+    receipt = core.create_manual_transaction(conn, DAY, "Beratung", 119)
+    core.create_manual_transaction(conn, "2026-04-01", "April", 10)
+    phone.open("/zahlungen?p=2026-Q1")
+    phone.tap('[data-filter="uncat"]')
+    phone.evaluate("document.querySelectorAll('.txcheck').forEach(box => box.click())")
+    before = phone.evaluate("performance.timeOrigin")
+    phone.evaluate(f"""document.querySelector('.skr-assign[data-tid="{debit}"]').click()""")
+    phone.tap('#edit-form button[type="submit"]')
+    phone.wait("document.querySelector('.kl-flash.ok')?.innerText.includes('Betriebsausgabe')")
+
+    assert phone.evaluate("performance.timeOrigin") == before
+    assert phone.evaluate("document.querySelector('.chip--active').innerText") == "Nicht zugeordnet"
+    assert "1 offen" in phone.text(".kl-pagehead .sub")
+    assert "Beratung" in phone.text("#tx-list")
+    assert "Büromaterial" not in phone.text("#tx-list")
+    assert phone.evaluate("[...document.querySelectorAll('.txcheck:checked')].map(box => box.value)") == [str(receipt)]
+    phone.tap('[data-filter="all"]')
+    assert "Büromaterial" in phone.text("#tx-list")
+    assert "April" not in phone.text("#tx-list")
+    assert "96,00 €" in phone.text(".grid-3")
+    assert len(core.list_expenses(conn)) == 1
+
+
+def test_touch_assign_last_payment_and_keep_search(phone, conn):
+    tid = core.create_manual_transaction(conn, DAY, "Beratung", 119)
+    phone.open(f"/zahlungen?p={YEAR}")
+    phone.tap('[data-filter="uncat"]')
+    phone.fill("#tx-search", "Beratung")
+    phone.evaluate("document.querySelector('.txcheck').click()")
+    phone.evaluate(f"""document.querySelector('.skr-assign[data-tid="{tid}"]').click()""")
+    phone.tap('#edit-form button[type="submit"]')
+    phone.wait("!!document.querySelector('.kl-flash.ok')")
+    assert phone.evaluate("document.querySelector('#tx-search').value") == "Beratung"
+    assert "Keine Buchungen für diesen Filter." == phone.text("#tx-empty")
+    assert not phone.text("#tx-list")
+    assert not phone.evaluate("document.querySelector('.txcheck').checked")
+    assert phone.evaluate("getComputedStyle(document.querySelector('#bulkbar')).display") == "none"
+    assert "offen" not in phone.text(".kl-pagehead .sub")
+    phone.tap('[data-filter="all"]')
+    assert "Beratung" in phone.text("#tx-list")
+
+
+def test_touch_rejected_assignment_keeps_payment_open(phone, conn):
+    tid = core.create_manual_transaction(conn, DAY, "Beratung", 119)
+    core.close_period("2026-Q1")
+    phone.open(f"/zahlungen?p={YEAR}")
+    phone.tap('[data-filter="uncat"]')
+    phone.tap(f'.skr-assign[data-tid="{tid}"]')
+    phone.tap("#ef-direct-income .kls-trigger")
+    phone.tap(".kls-panel:not([hidden]) .kls-opt:nth-child(2)")
+    phone.tap('#edit-form button[type="submit"]')
+    phone.wait("document.querySelector('#kd[open]')?.innerText.includes('festgeschrieben')")
+    phone.tap("#kd-ja")
+    assert phone.evaluate("!document.querySelector('#edit-modal').hidden")
+    assert phone.evaluate("document.querySelector('.chip--active').innerText") == "Nicht zugeordnet"
+    assert "Beratung" in phone.text("#tx-list")
+    assert core.get_transaction(conn, tid)["category"] == "offen"
+
+
 def test_touch_reassign_booked_income(phone, conn, customer, make_invoice, cfg):
     invoice = make_invoice(customer=customer, issue_date=DAY,
                            items=[{"description": "Beratung", "unit_price": "100", "vat_rate": 19}])

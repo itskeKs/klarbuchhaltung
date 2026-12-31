@@ -497,7 +497,9 @@ def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch):
         assert "konnte nicht zugeordnet werden" in fetch(a, "/banking").get_data(as_text=True)
         booking_url = "/zahlungen/tx/1/set"
         assert "Umsatzsteuer ohne Rechnungszuordnung" in page
-        assert post(a, booking_url, {"action": "einnahme_ust19"}, token=token_a).status_code == 302
+        booking = post(a, booking_url + "?p=all", {"action": "einnahme_ust19"}, token=token_a)
+        assert booking.status_code == 302
+        assert parse_qs(urlsplit(booking.location).query)["p"] == ["all"]
         with sqlite3.connect(tmp_path / "tenant-a" / "data" / "bookkeeping.db") as ledger:
             assert ledger.execute("SELECT category FROM transactions WHERE id=1").fetchone() == ("einnahme_ust19",)
         assert post(a, booking_url, {"action": "offen"}, token=token_a).status_code == 302
