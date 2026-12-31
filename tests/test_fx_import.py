@@ -253,3 +253,17 @@ def test_sumup_unambiguous_numeric_lookup(conn, cfg, sumup_csv, number):
     text = header + "\n" + second.replace("TEST-002", number)
     core.import_invoices_csv(conn, cfg, text, render=False)
     assert core.find_invoice(conn, number)["number"] == number
+
+
+def test_einvoice_closed_period_and_storage_failure(conn, cfg, einvoices, monkeypatch):
+    ubl, cii, pdf, plain = einvoices
+    invoice = core.read_einvoice(conn, cii)
+    assert invoice["number"] == "ZF-002"
+    core.close_period("2026-02")
+    with pytest.raises(ValueError, match="festgeschrieben"):
+        core.import_einvoice(conn, cfg, cii)
+    monkeypatch.setattr(core, "beleg_dir", lambda *args: core.DOC_DIR / "missing")
+    with pytest.raises(OSError):
+        core.import_einvoice(conn, cfg, ubl.replace(b"2026-02-01", b"2026-03-01"))
+    assert not core.list_invoices(conn)
+    assert not conn.execute("SELECT * FROM invoice_items").fetchall()

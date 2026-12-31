@@ -5,7 +5,7 @@ COPY hosted/requirements.txt /tmp/hosted-requirements.txt
 RUN pip install --no-cache-dir -r /tmp/hosted-requirements.txt \
     && groupadd --gid 10001 klar && useradd --uid 10001 --gid klar --no-create-home klar \
     && install -d -m 0700 -o klar -g klar /data /run/klar
-COPY app.py assistant.py core.py wirex.py import_template.csv LICENSE ./
+COPY app.py assistant.py core.py einvoice.py wirex.py import_template.csv LICENSE ./
 COPY fonts/ fonts/
 COPY static/ static/
 COPY templates/ templates/

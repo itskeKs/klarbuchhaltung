@@ -1,0 +1,27 @@
+{% if error %}
+<p role="alert">{{ error }}</p>
+{% else %}
+<div class="stack" style="border-top:1px solid var(--line-3);padding-top:16px">
+  <h3 style="margin:0">Rechnung {{ inv.number }}</h3>
+  <div class="grid-2">
+    {% for label, party in [('Aussteller', inv.issuer), ('Kunde', inv.customer)] %}
+    <div><div class="muted">{{ label }}</div><strong>{{ party.name }}</strong>
+      <div>{{ party.address|replace('\n', ', ') }}</div>{{ party.vat_id }}</div>
+    {% endfor %}
+  </div>
+  <div>Ausgestellt am {{ inv.issue_date|de_date }} · Fällig am {{ inv.due_date|de_date }}<br>
+    Leistung am {{ inv.service_from|de_date }}{% if inv.service_to %} bis {{ inv.service_to|de_date }}{% endif %}</div>
+  {% for line in inv['items'] %}
+  <div class="row" style="justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--line-3);padding-top:12px">
+    <div>{{ line.description }}<div class="muted">{{ line.quantity|string|replace('.', ',') }} {{ line.unit }} × {% if line.unit_price.as_tuple().exponent < -2 %}{{ line.unit_price|string|replace('.', ',') }} €{% else %}{{ line.unit_price|eur }}{% endif %}</div></div>
+    <span class="num">{{ line.line_net|eur }}</span>
+  </div>
+  {% endfor %}
+  <div style="text-align:right">Netto {{ inv.net|eur }} · 19 % USt. {{ inv.vat|eur }}<br>
+    <strong>Brutto {{ inv.gross|eur }}</strong></div>
+  <div class="row" style="justify-content:flex-end;flex-wrap:wrap;gap:8px">
+    <a class="btn btn--outline" href="{{ url_for('import_csv') }}">Abbrechen</a>
+    <button class="btn btn--primary" type="submit" name="confirm" value="{{ digest }}">Als offen importieren</button>
+  </div>
+</div>
+{% endif %}

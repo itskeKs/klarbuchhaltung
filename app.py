@@ -403,7 +403,11 @@ def invoice_pdf_upload(iid):
     conn = core.db()
     pdf = request.files.get("pdf")
     if pdf and pdf.filename:
-        core.set_invoice_pdf(conn, iid, pdf.read(), pdf.filename)
+        try:
+            core.set_invoice_pdf(conn, iid, pdf.read(), pdf.filename)
+        except ValueError as exc:
+            flash(str(exc), "error")
+            return redirect(url_for("invoices"))
         flash("PDF ersetzt.", "ok")
     return redirect(url_for("invoices"))
 
@@ -437,6 +441,9 @@ def invoice_pdf(iid):
     pfad = core.abs_pfad(inv["pdf_path"]) if inv else None
     if not pfad or not pfad.exists():
         abort(404)
+    if pfad.suffix == ".xml":
+        return _send_bookkeeping_file(pfad, mimetype="application/octet-stream", as_attachment=True,
+                                      download_name=f"Invoice-{inv['number']}.xml")
     return _send_bookkeeping_file(pfad, mimetype="application/pdf",
                      download_name=f"Invoice-{inv['number']}.pdf")
 
@@ -1103,6 +1110,26 @@ def import_csv():
             flash("Bitte eine CSV-Datei auswählen.", "error")
             return redirect(url_for("import_csv"))
         raw = file.read()
+        if file.filename.lower().endswith((".xml", ".pdf")):
+            from hashlib import sha256
+
+            digest = sha256(raw).hexdigest()
+            try:
+                if file.filename.lower().endswith(".pdf") != raw.startswith(b"%PDF-"):
+                    raise ValueError("Datei und Dateiendung stimmen nicht überein.")
+                if request.form.get("confirm") == digest:
+                    inv = core.import_einvoice(core.db(), core.load_config(), raw)
+                    flash(f"Rechnung {inv['number']} als offen importiert.", "ok")
+                    return redirect(url_for("invoices", dir="out", year=inv["issue_date"][:4]))
+                preview = core.read_einvoice(core.db(), raw)
+                return render_template("_einvoice.html", inv=preview, digest=digest)
+            except (ValueError, OSError) as exc:
+                message = str(exc) if isinstance(exc, ValueError) else "Original konnte nicht gespeichert werden."
+                message = "Bitte die E-Rechnung prüfen. " + message
+                if request.form.get("confirm"):
+                    flash(message, "error")
+                    return redirect(url_for("import_csv"))
+                return render_template("_einvoice.html", error=message), 400
         text = None
         for enc in ("utf-8-sig", "utf-8", "cp1252", "latin-1"):
             try:

@@ -127,3 +127,12 @@ Keep each VAT row's description, identifiers, tax base and tax together. Show a 
 tax identifier only when the report supplies one. In a narrow report,
 give the description its own line and label the values inside the row. Keep the report close
 control inside the dialog at every supported width.
+
+## Outgoing invoice import
+
+On **Import**, keep the CSV template and SumUp upload separate from **E-Rechnung importieren**.
+**Rechnung prüfen** shows the issuer and customer, invoice number, issue and due dates,
+service period, individual items, net, VAT and gross before any write. Changing the file
+clears the preview. **Als offen importieren** leads to the outgoing year folder.
+The invoice action downloads an XML original or opens the original PDF. Offer a PDF
+email draft only for the latter.

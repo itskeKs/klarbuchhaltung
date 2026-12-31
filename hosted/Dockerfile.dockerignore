@@ -2,6 +2,7 @@
 !app.py
 !assistant.py
 !core.py
+!einvoice.py
 !wirex.py
 !import_template.csv
 !LICENSE

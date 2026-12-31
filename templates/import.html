@@ -2,9 +2,52 @@
 {% block title %}Import · Klar{% endblock %}
 {% block body %}
 
-<div class="kl-pagehead"><div><h1>Import</h1><p class="sub">Rechnungen aus CSV importieren</p></div>
+<div class="kl-pagehead"><div><h1>Import</h1><p class="sub">Eigene Ausgangsrechnungen importieren</p></div>
   <a class="btn btn--outline" href="{{ url_for('import_template') }}">Vorlage laden</a>
 </div>
+
+<div class="card" style="margin-bottom:20px;overflow-wrap:anywhere">
+  <h2 style="font-size:16px;margin:0 0 8px">E-Rechnung importieren</h2>
+  <p class="muted" style="margin-bottom:16px">Eigene Inlandsrechnungen in EUR mit 19 % USt. werden nach deiner Bestätigung als offen übernommen.</p>
+  <form method="post" enctype="multipart/form-data" id="einvoice-form" class="stack">
+    <label for="einvoice">XRechnung (XML) oder ZUGFeRD (PDF)</label>
+    <div class="row" style="gap:12px;flex-wrap:wrap">
+      <input class="input" type="file" id="einvoice" name="file" accept=".xml,.pdf" required style="flex:1 1 270px;min-width:0;padding:9px 11px">
+      <button class="btn btn--primary" type="submit" id="check-invoice">Rechnung prüfen</button>
+    </div>
+    <div id="preview" aria-live="polite"></div>
+  </form>
+</div>
+<script>
+  (() => {
+    const form = document.getElementById('einvoice-form');
+    const file = document.getElementById('einvoice');
+    const preview = document.getElementById('preview');
+    const check = document.getElementById('check-invoice');
+    file.onchange = () => { preview.replaceChildren(); check.style.display = ''; };
+    form.addEventListener('submit', async event => {
+      if (event.submitter?.name === 'confirm') return;
+      event.preventDefault();
+      if (!/\.(xml|pdf)$/i.test(file.files[0].name)) {
+        preview.textContent = 'Bitte eine XML- oder PDF-Datei wählen.';
+        return;
+      }
+      const data = new FormData(form);
+      file.disabled = check.disabled = true;
+      preview.textContent = 'Rechnung wird geprüft …';
+      try {
+        const response = await fetch(form.action, {method: 'POST', body: data});
+        if (response.redirected || ![200, 400].includes(response.status)) throw new Error();
+        preview.innerHTML = await response.text();
+        check.style.display = response.ok ? 'none' : '';
+      } catch {
+        preview.textContent = 'Prüfung fehlgeschlagen. Bitte die Seite neu laden und erneut versuchen.';
+      } finally {
+        file.disabled = check.disabled = false;
+      }
+    });
+  })();
+</script>
 
 <div class="grid-2" style="align-items:start">
   <div class="card">

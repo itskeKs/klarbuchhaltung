@@ -1512,12 +1512,64 @@ def _invoice_pdf_key(number: str) -> str:
     return unicodedata.normalize("NFD", number).casefold()
 
 
+def read_einvoice(conn, raw):
+    import einvoice
+
+    inv = einvoice.parse(raw)
+    number = inv["number"]
+    if len(number) > 80 or re.search(r"[/\\\x00-\x1f]", number):
+        raise ValueError("Bitte eine gültige Rechnungsnummer ohne Pfad angeben.")
+    if get_invoice_by_number(conn, number):
+        raise InvoiceNumberExists(f"Rechnungsnummer {number} existiert bereits.")
+    _guard_open_period(inv["issue_date"], "Import")
+    if home_currency() != "EUR":
+        raise ValueError("Der Import ist nur bei EUR als Hauswährung möglich.")
+    inv["service_from"] = inv["service_from"] or inv["service_to"] or inv["issue_date"]
+    if inv["service_to"] and inv["service_from"] > inv["service_to"]:
+        raise ValueError("Ungültiger Leistungszeitraum.")
+    if not inv["items"]:
+        raise ValueError("Rechnungspositionen fehlen.")
+    for line in inv["items"]:
+        if line["quantity"] <= 0 or money(line["quantity"] * line["unit_price"]) != line["line_net"]:
+            raise ValueError("Menge, Einzelpreis und Positionsbetrag stimmen nicht überein.")
+        if any(Decimal(str(float(line[key]))) != line[key] for key in ("quantity", "unit_price")):
+            raise ValueError("Menge oder Einzelpreis kann nicht genau gespeichert werden.")
+    net = sum(line["line_net"] for line in inv["items"])
+    vat = money(net * 19 / 100)
+    gross = net + vat
+    if net <= 0 or set(inv.pop("nets")) != {net} or set(inv.pop("taxes")) != {vat} or set(inv.pop("grosses")) != {gross}:
+        raise ValueError("Positionen, Netto, 19 % USt., Brutto und offener Betrag müssen übereinstimmen.")
+    inv.update(net=net, vat=vat, gross=gross)
+    return inv
+
+
+def import_einvoice(conn, cfg, raw):
+    from tempfile import NamedTemporaryFile
+
+    inv = read_einvoice(conn, raw)
+    issuer = inv["issuer"]
+    notes = "\n".join(filter(None, (issuer["name"], issuer["address"], issuer["vat_id"])))
+    directory = beleg_dir("ausgang", inv["issue_date"])
+    suffix = ".pdf" if raw.startswith(b"%PDF-") else ".xml"
+    original = NamedTemporaryFile(dir=directory, prefix="E-Rechnung-", suffix=suffix, delete=False)
+    try:
+        with original:
+            original.write(raw)
+        return create_invoice(conn, cfg, customer=inv["customer"], kind="domestic", number=inv["number"],
+                              issue_date=inv["issue_date"], imported_due_date=inv["due_date"],
+                              service_from=inv["service_from"], service_to=inv["service_to"],
+                              items=inv["items"], notes=notes, render=False, original_path=rel_pfad(original.name))
+    except Exception:
+        Path(original.name).unlink(missing_ok=True)
+        raise
+
+
 def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
                    service_from: str, service_to: str | None,
                    items: list[dict], notes: str | None = None,
                    number: str | None = None, paid_date: str | None = None,
                    render: bool = True, supply_type: str | None = None,
-                   imported_due_date: str | None = None):
+                   imported_due_date: str | None = None, original_path: str | None = None):
     """items: [{description, quantity, unit, unit_price, vat_rate}] – Beträge als str/Decimal.
     number: bestehende Nummer übernehmen (Import); sonst automatisch je Monat.
     paid_date: falls schon bezahlt. render: PDF erzeugen (beim Import optional).
@@ -1590,11 +1642,11 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
                (number, year, month, seq, customer_id, customer_name, customer_address,
                 customer_vat_id, issue_date, service_from, service_to, due_date, paid_date,
                 kind, net, vat, gross, notes, pdf_path, created_at, supply_type)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (number, year, month, seq, cust["id"], cust["name"],
              cust["address"], cust["vat_id"], issue_date, service_from,
              service_to or None, due, paid_date or None, kind, float(net), float(vat),
-             float(gross), notes or None, _now(), supply),
+             float(gross), notes or None, original_path, _now(), supply),
         )
         invoice_id = cur_.lastrowid
         for i in norm:
@@ -1718,6 +1770,8 @@ def send_invoice_email(conn, invoice_id: int, to_email: str, subject: str, body:
     msg.set_content(body or f"Anbei die Rechnung {inv['number']}.")
 
     pdf_path = abs_pfad(inv["pdf_path"])
+    if pdf_path and pdf_path.suffix == ".xml":
+        raise ValueError("Für diese Rechnung liegt nur ein XML-Original vor.")
     if pdf_path and pdf_path.exists():
         msg.add_attachment(pdf_path.read_bytes(), maintype="application", subtype="pdf",
                            filename=f"Rechnung_{inv['number']}.pdf")
@@ -5691,6 +5745,8 @@ def vat_annual(conn, cfg, year: int) -> dict:
 
 def set_invoice_pdf(conn, invoice_id: int, data: bytes, filename: str = "") -> "Path":
     inv = get_invoice(conn, invoice_id)
+    if inv and Path(inv["pdf_path"] or "").name.startswith("E-Rechnung-"):
+        raise ValueError("Das Original einer E-Rechnung kann nicht ersetzt werden.")
     dest = beleg_dir("ausgang", inv["paid_date"] or inv["issue_date"]) / f"Invoice-{inv['number']}.pdf"
     dest.write_bytes(data)
     conn.execute("UPDATE invoices SET pdf_path = ? WHERE id = ?", (rel_pfad(dest), invoice_id))
@@ -5701,6 +5757,8 @@ def set_invoice_pdf(conn, invoice_id: int, data: bytes, filename: str = "") -> "
 def regenerate_invoice_pdf(conn, cfg, invoice_id: int) -> "Path":
     """PDF einer bestehenden Rechnung neu erzeugen (z. B. nach geändertem Briefkopf)."""
     inv = get_invoice(conn, invoice_id)
+    if inv and Path(inv["pdf_path"] or "").name.startswith("E-Rechnung-"):
+        raise ValueError("Das Original einer E-Rechnung kann nicht ersetzt werden.")
     if not inv:
         raise ValueError("Rechnung nicht gefunden.")
     items = get_invoice_items(conn, invoice_id)
