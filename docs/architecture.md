@@ -44,5 +44,10 @@ bank statements, attachments and PDFs belong to their selected data root. Docume
 references should remain portable across a profile move and upgrades must still read
 historic layouts. Preserve schema upgrades in `core.init_schema()` and cover older data in tests.
 
+Invoice creation checks the normalized PDF filename and inserts the invoice under one
+SQLite write lock. This protects attachments across concurrent imports and both CSV
+formats. A number or ID lookup in the CLI or assistant must identify a single invoice.
+An exact invoice number lookup uses the original number, including numeric SumUp numbers.
+
 See [feature status](feature-status.md), [operations](operations/README.md) and
 [pytest conventions](../features/README.md).

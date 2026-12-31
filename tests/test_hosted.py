@@ -808,7 +808,7 @@ def test_hosted_dashboard_layout(sandbox, monkeypatch, conn, make_invoice, width
         )
 
 
-def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch):
+def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch, sumup_csv):
     monkeypatch.setenv("KLAR_PUBLIC_ORIGIN", SITE)
     private = tmp_path / "secrets"
     passwords = provision(private, ["Alex", "Blake"])
@@ -940,6 +940,13 @@ def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch):
             assert ledger.execute("SELECT amount, tx_type FROM transactions WHERE invoice_id=1").fetchall() == [
                 (119, "Kasse"),
             ]
+
+        assert post(a, "/import", token=token_b).status_code == 403
+        upload = {"file": (io.BytesIO(sumup_csv.encode()), "sumup.csv"), "no_pdf": "on"}
+        assert post(a, "/import", upload, token=token_a).location == "/invoices"
+        outgoing = "/invoices?dir=out&year=2026"
+        assert b"TEST-001" in fetch(a, outgoing).data
+        assert b"TEST-001" not in fetch(b, outgoing).data
 
         cookie = a.get_cookie("__Host-klar-auth", domain=urlsplit(SITE).netloc)
         assert post(a, "/logout", {"_klar_csrf": token_a}).location == "/login"

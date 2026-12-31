@@ -104,6 +104,10 @@ narrower booking case, such as **Steuersatz laut Rechnung** for utility expenses
 
 ## Hosted invoices and documents
 
+On **Import**, distinguish the Klar template columns from the German SumUp export.
+Explain the single summary item, domestic EUR and 19% VAT limits, and supported payment
+states alongside the upload control.
+
 Show **E-Mail vorbereiten** on outgoing invoices with a PDF. Prefill the recipient when
 available, open the draft in the user's email application and offer a PDF download to attach.
 When users book an uploaded document independently, ask for its gross amount and date.

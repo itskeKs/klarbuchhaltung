@@ -114,3 +114,142 @@ def test_norm_kind_aliase(raw, kind):
 
 def test_norm_kind_unbekannt():
     assert core._norm_kind("mars") is None
+
+
+def test_sumup_invoice_import(conn, cfg, sumup_csv):
+    result = core.import_invoices_csv(conn, cfg, sumup_csv, render=False)
+    assert result == {"created": ["TEST-001", "TEST-002"], "skipped": [], "errors": []}
+    paid, unpaid = core.list_invoices(conn)
+    assert (paid["customer_name"], paid["issue_date"], paid["due_date"], paid["paid_date"]) == (
+        "Müller GmbH", "2026-10-01", "2026-10-31", "2026-10-10")
+    assert (unpaid["customer_name"], unpaid["issue_date"], unpaid["due_date"], unpaid["paid_date"]) == (
+        "Beispiel AG", "2026-10-02", "2027-01-14", None)
+    for invoice, amounts, description in [(paid, (100, 19, 119), "Beratung"), (unpaid, (200, 38, 238), "Wartung")]:
+        assert tuple(invoice[k] for k in ("net", "vat", "gross")) == amounts
+        item, = core.get_invoice_items(conn, invoice["id"])
+        assert (item["description"], item["vat_rate"], item["quantity"]) == (description, 19, 1)
+    again = core.import_invoices_csv(conn, cfg, sumup_csv, render=False)
+    assert len(again["skipped"]) == 2 and not again["errors"]
+    assert len(core.list_invoices(conn)) == 2
+
+
+@pytest.mark.parametrize("old,new,message", [
+    ("119,00", "119,01", "Gesamtbetrag"),
+    ("19,00;", "17,00;", "19 %"),
+    ("100,00", "100,001", "Nettobetrag"),
+    ("Vollständig bezahlt", "Teilweise bezahlt", "Zahlungsstatus"),
+    ("Vollständig bezahlt", "Unbezahlt", "Zahlung"),
+    ("119.00 EUR", "19.00 EUR", "Zahlung"),
+    ("2026-10-10", "", "Zahlungsdatum"),
+    (";EUR;", ";USD;", "EUR"),
+    (";DE;DE;Inland", ";AT;DE;EU", "Inland"),
+    ("TEST-001", "../TEST-001", "Rechnungsnummer"),
+    ("31.10.2026", "", "Fälligkeitsdatum"),
+])
+def test_sumup_invalid_row_isolated(conn, cfg, sumup_csv, old, new, message):
+    result = core.import_invoices_csv(conn, cfg, sumup_csv.replace(old, new, 1), render=False)
+    assert message in result["errors"][0]
+    assert result["created"] == ["TEST-002"]
+    assert [c["name"] for c in core.list_customers(conn)] == ["Beispiel AG"]
+
+
+@pytest.mark.parametrize("period", ["2026-Q4", "2027-01"])
+def test_sumup_closed_issue_or_payment(conn, cfg, sumup_csv, period):
+    core.close_period(period)
+    text = sumup_csv.replace("2026-10-10", "2027-01-10")
+    result = core.import_invoices_csv(conn, cfg, text, render=False)
+    assert "festgeschrieben" in result["errors"][0]
+    assert core.get_invoice_by_number(conn, "TEST-001") is None
+
+
+def test_sumup_local_number_keeps_next_invoice_available(conn, cfg, sumup_csv):
+    text = sumup_csv.replace("TEST-001", "2026-10-0001")
+    core.import_invoices_csv(conn, cfg, text, render=False)
+    assert core.next_invoice_number(conn, 2026, 10) == ("2026-10-0002", 2)
+
+
+@pytest.mark.pdf
+def test_sumup_pdf_uses_exported_terms(conn, cfg, sumup_csv):
+    from pypdf import PdfReader
+
+    core.import_invoices_csv(conn, cfg, sumup_csv)
+    invoice = core.get_invoice_by_number(conn, "TEST-001")
+    pdf = PdfReader(core.abs_pfad(invoice["pdf_path"]))
+    assert "Payment within 30 days" in pdf.pages[0].extract_text()
+
+
+@pytest.mark.pdf
+@pytest.mark.parametrize("existing, incoming", [("TEST-001", "test-001"), ("Ä-001", "A\u0308-001")])
+def test_sumup_preserves_existing_pdf(conn, cfg, sumup_csv, existing, incoming):
+    header, first, second = sumup_csv.splitlines()
+    core.import_invoices_csv(conn, cfg, header + "\n" + first.replace("TEST-001", existing))
+    invoice = core.get_invoice_by_number(conn, existing)
+    path = core.abs_pfad(invoice["pdf_path"])
+    original = path.read_bytes()
+    result = core.import_invoices_csv(conn, cfg, header + "\n" + second.replace("TEST-002", incoming))
+    assert path.read_bytes() == original
+    assert not result["created"] and "Rechnungsnummer" in result["errors"][0]
+    assert len(core.list_invoices(conn)) == 1
+
+
+@pytest.mark.pdf
+@pytest.mark.parametrize("incoming, outcome", [("test-001", "errors"), ("TEST-001", "skipped")])
+def test_sumup_interleaved_imports_preserve_first_pdf(conn, cfg, sumup_csv, monkeypatch, incoming, outcome):
+    header, first, second = sumup_csv.splitlines()
+    create = core.create_invoice
+
+    def interleave(*args, **kwargs):
+        monkeypatch.setattr(core, "create_invoice", create)
+        other = core.db()
+        try:
+            result = core.import_invoices_csv(other, cfg, header + "\n" + first)
+            assert result["created"] == ["TEST-001"]
+            invoice = core.get_invoice_by_number(other, "TEST-001")
+            path = core.abs_pfad(invoice["pdf_path"])
+            original = path.read_bytes()
+        finally:
+            other.close()
+        try:
+            return create(*args, **kwargs)
+        finally:
+            assert path.read_bytes() == original
+
+    monkeypatch.setattr(core, "create_invoice", interleave)
+    text = header + "\n" + second.replace("TEST-002", incoming)
+    result = core.import_invoices_csv(conn, cfg, text)
+    assert not result["created"] and len(result[outcome]) == 1
+    assert not result["skipped" if outcome == "errors" else "errors"]
+    assert len(core.list_invoices(conn)) == 1
+    assert not conn.in_transaction
+
+
+@pytest.mark.pdf
+def test_klar_import_preserves_sumup_pdf(conn, cfg, sumup_csv):
+    header, first, _ = sumup_csv.splitlines()
+    number = "INV-2026-10-0001"
+    core.import_invoices_csv(conn, cfg, header + "\n" + first.replace("TEST-001", number))
+    path = core.abs_pfad(core.get_invoice_by_number(conn, number)["pdf_path"])
+    original = path.read_bytes()
+    text = CSV.replace("2026-05-0001", number.lower()).replace("2026-05-01", "2026-10-01")
+    result = core.import_invoices_csv(conn, cfg, text)
+    assert not result["created"] and "Rechnungsnummer" in result["errors"][0]
+    assert path.read_bytes() == original
+    assert len(core.list_invoices(conn)) == 1
+    assert not conn.in_transaction
+
+
+def test_sumup_rejects_amounts_that_lose_cents_in_storage(conn, cfg, sumup_csv):
+    header, _, second = sumup_csv.splitlines()
+    text = header + "\n" + second.replace(
+        "200;38;238;EUR", "9999999999999999,00;1899999999999999,81;11899999999999998,81;EUR")
+    result = core.import_invoices_csv(conn, cfg, text, render=False)
+    assert not result["created"] and "centgenau" in result["errors"][0]
+    assert not core.list_invoices(conn) and not core.list_customers(conn)
+
+
+@pytest.mark.parametrize("number", ["1", "9" * 80])
+def test_sumup_unambiguous_numeric_lookup(conn, cfg, sumup_csv, number):
+    header, _, second = sumup_csv.splitlines()
+    text = header + "\n" + second.replace("TEST-002", number)
+    core.import_invoices_csv(conn, cfg, text, render=False)
+    assert core.find_invoice(conn, number)["number"] == number

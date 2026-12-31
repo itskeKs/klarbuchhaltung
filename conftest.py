@@ -193,3 +193,18 @@ def _protect_real_database():
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "pdf: erzeugt echte PDF-Dateien (langsamer)")
+
+
+@pytest.fixture
+def sumup_csv():
+    return (
+        "\ufeffRechnungsnr.;Datum;Beschreibung;Fälligkeitsdatum;Nettobetrag;USt.-Betrag;Gesamtbetrag;"
+        "Währung;Wechselkurs;Booked Currency;Booked Net Amount;Booked VAT Amount;Booked Total Amount;"
+        "Zahlungsstatus;Zahlungen (methode, betrag, datum, hinweise);Kunde;Kundennr.;USt.-IdNr.;"
+        "Fiscal code;Land;VAT due mode;Zone\r\n"
+        "TEST-001;1.10.2026;Beratung;31.10.2026;100,00;19,00;119,00;EUR;1;EUR;100;19;119;"
+        'Vollständig bezahlt;"Transfer, 119.00 EUR, 2026-10-10, Example;note, text";'
+        "Müller GmbH;1;;;DE;DE;Inland\r\n"
+        "TEST-002;2.10.2026;Wartung;14.1.2027;200;38;238;EUR;1;EUR;200;38;238;"
+        "Unbezahlt;;Beispiel AG;2;;;DE;DE;Inland\r\n"
+    )
