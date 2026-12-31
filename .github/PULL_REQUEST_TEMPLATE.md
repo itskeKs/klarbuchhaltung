@@ -1,5 +1,5 @@
 <!-- Commit subjects: type(scope): lowercase imperative summary. Body: cause → change → tests.
-See CONTRIBUTING.md, "Opening a pull request". -->
+See CONTRIBUTING.md, "Commits and pull requests". Omit AI attribution throughout. -->
 
 ## What this change is for
 
@@ -21,6 +21,8 @@ the issue has no user check. -->
 
 ## Checks
 
+<!-- Report the results for this PR head. Update them when the head changes. -->
+
 - [ ] `make lint` green
 - [ ] `make test` green (rule contracts and the whole pytest suite using disposable SQLite files)
 - [ ] `make docs-check` green
@@ -39,4 +41,6 @@ and narrow (360 px), taken from a local instance with representative test data �
 
 ## Notes for the reviewer
 
-<!-- Only facts the diff does not show: stack and merge order, migration number, where the evidence is. No risks, no rationale, no "look here first": the reviewer reads the diff without them. Delete if empty. -->
+<!-- Only facts the diff does not show: stack and merge order, migration number, where the evidence is.
+Link any out-of-scope findings recorded in the tracker. No risks, no rationale, no "look here first":
+the reviewer reads the diff without them. Delete if empty. -->

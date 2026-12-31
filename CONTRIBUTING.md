@@ -3,6 +3,10 @@
 The app interface is German. Write new repository documentation, issues, code comments and
 commit messages in English. [AGENTS.md](AGENTS.md) defines the repository workflow.
 
+Contribute to [itskeKs/klarbuchhaltung](https://github.com/itskeKs/klarbuchhaltung) through
+its own issue tracker and pull requests. Report vulnerabilities privately using the
+[security policy](SECURITY.md).
+
 ## Development environment
 
 Use Python 3.13, Git 2.31 or later, Bash and Make. From the checkout root on macOS or Linux:
@@ -57,22 +61,64 @@ always-on Cursor rules at session start and attaches matching scoped rules when 
 path context. The adapter fails open and the rules in [AGENTS.md](AGENTS.md) apply regardless
 of hook approval. The Git hook enabled by `make hooks` is separate.
 
-## Issues and pull requests
+## Making a change
 
-- Read the issue in the [fork tracker](https://github.com/itskeKs/klarbuchhaltung/issues)
-  and check its acceptance and out-of-scope sections. Use one branch and PR per issue.
-- Start a behavior change with a failing test and follow the existing [pytest
-  conventions](features/README.md). Run the relevant tests during implementation.
-- Update the documentation that owns any changed behavior. Update
-  [DESIGN.md](DESIGN.md) for a visible design or copy change.
-- Run the Make checks. For visible changes, exercise the synthetic scenario in a real
-  browser and attach before and after evidence at desktop width and 360 px. Record the
-  [user check](docs/acceptance/README.md) on the PR.
-- Use `type(scope): lowercase imperative summary` for commit subjects. Use `Closes #N`
-  when all acceptance boxes are satisfied and `Refs #N` for partial work.
-- With the owner's authorization for publication, the primary issue or maintainer session
-  can publish its branch and merge the reviewed PR after green CI, under the merge lock.
-  Releases, production access and deployment require separate authorization.
+1. Start with an issue in the [fork tracker](https://github.com/itskeKs/klarbuchhaltung/issues).
+   Use the [task template](.github/ISSUE_TEMPLATE/task.md) to describe the problem, the
+   proposed change, the user check, acceptance criteria and exclusions. For a defect,
+   verify the cause against current `main`. Read the owner's product decisions in
+   issue comments headed “Owner decision”.
+2. Use one branch and one PR per issue. Branch from `main` with a name such as
+   `fix/bank-import-dedup`. If you lack write access, fork `itskeKs/klarbuchhaltung`,
+   push the branch to your fork and open the PR against `itskeKs/klarbuchhaltung:main`.
+   Never push directly to `main`.
+3. For a behavior change, write the failing scenario and unit tests for edge and error
+   cases using the [pytest conventions](features/README.md). See them fail before making
+   the smallest change that passes them. Run the relevant tests during implementation.
+4. Update the documentation that owns the changed behavior in the same PR. Update
+   [feature status](docs/feature-status.md) when a status changes and
+   [DESIGN.md](DESIGN.md) for a visible design or copy change.
+5. Run `make lint` before each push, `make docs-check` for documentation and the full
+   `make test` before merge. For a visible change, write the [user check](docs/acceptance/README.md)
+   before implementation. Have an independent reviewer walk it in a real browser with
+   synthetic data. Use the owner for steps requiring owner access.
+
+## Commits and pull requests
+
+Use `type(scope): lowercase imperative summary` for commit subjects. Explain the cause,
+change and tests in the body. End with `Closes #N` only when every acceptance box is
+satisfied. For partial work, use `Refs #N` and describe what remains.
+
+Keep commits, PR descriptions, issues, comments and documentation free of AI attribution.
+Omit `Co-Authored-By` trailers for assistants, “Generated with …” lines and credits to
+assistants or agents.
+
+Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md). Describe the purpose, name the
+scenarios and tests, state how they failed before the fix and report the checks. Explain
+when a test does not apply. For visible changes, include before and after screenshots at
+desktop width and 360 px. Record the outcome of each user check on the PR. Report findings
+outside the issue's scope through the [existing issue workflow](AGENTS.md#work-comes-from-issues)
+and link the record from the PR.
+
+## Review and merge
+
+With the owner's authorization for publication, the primary issue or maintainer session
+may publish its branch and merge the PR after independent review and green CI. Hold the
+[merge lock](AGENTS.md#context-economy) while updating the branch, verifying the result
+and merging. Confirm that the PR head is the reviewed commit and that both CI workflows
+passed on that SHA. If the head changes, review the changes and verify the checks on the
+new head before merging.
+
+Record the full reviewed SHA, the checks run on it and their results, the user check
+outcome and links to any follow-up findings in the merge comment.
+
+## Production approval
+
+After a merge, the hosted deployment workflow checks both push workflows on `main`.
+Only the fork maintainer, `itskeKs`, can grant the separate production deployment
+approval in GitHub Actions.
+Releases, production access and provider activity also require separate authorization.
+See the [hosted deployment guide](hosted/README.md#deploy-merges-to-buhafoguapp).
 
 Find the architecture, feature catalog and operations references in the
 [documentation map](docs/README.md).
