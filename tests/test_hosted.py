@@ -808,7 +808,7 @@ def test_hosted_dashboard_layout(sandbox, monkeypatch, conn, make_invoice, width
         )
 
 
-def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch, sumup_csv):
+def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch, sumup_csv, einvoices):
     monkeypatch.setenv("KLAR_PUBLIC_ORIGIN", SITE)
     private = tmp_path / "secrets"
     passwords = provision(private, ["Alex", "Blake"])
@@ -947,6 +947,23 @@ def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch, sumup_csv):
         outgoing = "/invoices?dir=out&year=2026"
         assert b"TEST-001" in fetch(a, outgoing).data
         assert b"TEST-001" not in fetch(b, outgoing).data
+
+        import hashlib
+        raw = einvoices[0]
+        def upload_einvoice(token, confirm=""):
+            return post(a, "/import", {"file": (io.BytesIO(raw), "test.xml"), "confirm": confirm}, token=token)
+
+        digest = hashlib.sha256(raw).hexdigest()
+        assert upload_einvoice(token_b).status_code == 403
+        assert digest in upload_einvoice(token_a).get_data(as_text=True)
+        assert upload_einvoice(token_b, digest).status_code == 403
+        assert b"XR-001" not in fetch(a, outgoing).data
+        assert upload_einvoice(token_a, digest).status_code == 302
+        assert b"XR-001" in fetch(a, outgoing).data
+        assert b"XR-001" not in fetch(b, outgoing).data
+        original = fetch(a, "/invoices/4/pdf")
+        assert original.data == raw and "attachment" in original.headers["Content-Disposition"]
+        assert fetch(b, "/invoices/4/pdf").status_code == 404
 
         cookie = a.get_cookie("__Host-klar-auth", domain=urlsplit(SITE).netloc)
         assert post(a, "/logout", {"_klar_csrf": token_a}).location == "/login"
