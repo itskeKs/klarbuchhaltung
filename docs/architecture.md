@@ -19,6 +19,14 @@ Change the storage or domain logic before changing the entry points that depend 
 Keep bookkeeping and report definitions in the domain layer. Browser styling and hosted
 request trust belong to the respective outer layers.
 
+## Outgoing invoice data
+
+`core.invoice_export_data` reads the saved buyer, dates, currency, VAT treatment and
+ordered lines alongside the current company details. It checks each line and the
+invoice totals using decimal arithmetic. It rounds VAT once per rate. If the sum
+differs from the saved VAT, the export stops with a German error showing both
+amounts. The mapping leaves the ledger and PDF unchanged.
+
 ## Hosted request and data boundaries
 
 The external HTTPS proxy reaches only the gateway. The gateway assigns a signed-in user
