@@ -84,10 +84,18 @@ apply regardless of scoped context.
   Record every other finding as above. At most five rounds: a finding that still needs a push after the
   fifth means no merge. Blind acceptance runs: at most two per PR; a repeat checks only
   the changed steps.
-- When the owner authorizes publication, the primary issue session may push its own PR
-  branch and merge its own PR after independent review, green CI and under the merge lock.
-  An authorized maintainer session may finish an abandoned PR under the same gates. Leaf
-  agents leave publication to the primary session. Never push directly to `main`.
+- With the owner's publication authorization, the primary issue session may push its own
+  PR branch and merge its own PR. An authorized maintainer session may finish an abandoned
+  PR under the same gates. Leaf agents leave publication to the primary session.
+- After independent review, passing `make test` and green CI on the exact head, use
+  `scripts/merge-pr.sh <PR> --reviewed <full-sha> --note-file <file>` as `itskeKs`.
+  The helper takes the merge lock and sends a SHA-pinned REST merge to
+  `itskeKs/klarbuchhaltung:main`. The owner-only ruleset can report `BLOCKED` even for
+  a mergeable PR. Follow the [merge procedure](CONTRIBUTING.md#review-and-merge).
+  Never push directly to `main` or use `gh pr merge --admin`.
+- If the branch is behind, update it under the lock and obtain a fresh review and checks
+  on the new head. Release the update lock before invoking the helper. After a verified
+  merge, the operator handles [worktree cleanup](#worktrees-and-cleanup).
 - Progress is code, tests and a commit. Keep transient plans, handoffs and evidence out of
   version control. Record decisions in the issue, the PR description or an ADR under
   `docs/adr/` when they bind future work.

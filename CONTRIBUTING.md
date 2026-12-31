@@ -102,15 +102,39 @@ and link the record from the PR.
 
 ## Review and merge
 
-With the owner's authorization for publication, the primary issue or maintainer session
-may publish its branch and merge the PR after independent review and green CI. Hold the
-[merge lock](AGENTS.md#context-economy) while updating the branch, verifying the result
-and merging. Confirm that the PR head is the reviewed commit and that both CI workflows
-passed on that SHA. If the head changes, review the changes and verify the checks on the
-new head before merging.
+With the owner's publication authorization, the primary issue session may publish its
+branch and merge its PR. An authorized maintainer may finish an abandoned PR under the
+same gates. Use the trusted checkout with `origin` pointing to `itskeKs/klarbuchhaltung`
+and GitHub CLI authenticated as the owner `itskeKs` (ID 24968046).
 
-Record the full reviewed SHA, the checks run on it and their results, the user check
-outcome and links to any follow-up findings in the merge comment.
+1. Obtain independent review and pass `make test` on the exact head. Verify both PR
+   workflows on that SHA. If the branch is behind, hold the
+   [merge lock](AGENTS.md#context-economy) while updating and verifying the branch,
+   then release it. Every head change requires fresh review and checks.
+2. Write the full reviewed SHA, check results, user check outcome and links to any
+   follow-up findings in a text file. Run the [merge command](scripts/merge-pr.sh)
+   with the PR number and complete 40-character SHA.
+
+   ```sh
+   scripts/merge-pr.sh "$pr" --reviewed "$sha" --note-file "$note"
+   ```
+
+3. The helper waits up to 30 minutes for `/tmp/klar-buha-merge.lock` and releases
+   its own lock on exit. It checks the account, open non-draft PR, exact reviewed
+   head and ancestry of current `origin/main`. Outstanding change requests and open
+   dependent PRs stop the merge. The latest PR runs must succeed with all four jobs
+   green on that head. **Tests** runs `test (ubuntu-latest)` and **Project Kit checks**
+   runs `lint`, `agent-rules` and `docs`. Pending, missing or ambiguous results stop
+   the command. Wait for CI and repeat the checks before retrying.
+4. The `owner-only-main` ruleset can show `BLOCKED` for a mergeable PR. With all gates
+   satisfied, the helper uses the GitHub REST merge endpoint with `merge_method=merge`
+   and the reviewed `sha`. The note becomes the merge commit message. The helper
+   verifies the merged PR, merge parents and ancestry on refreshed `origin/main`.
+   If the request or verification fails, inspect the PR and `origin/main` before
+   retrying. A lost response can follow a successful merge.
+5. After verification, the operator handles issue follow-up and
+   [branch and worktree cleanup](AGENTS.md#worktrees-and-cleanup). Check that the
+   worktree is clean and unused and that its branch landed on `main` before removal.
 
 ## Production approval
 
