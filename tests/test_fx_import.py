@@ -335,3 +335,31 @@ def test_einvoice_rejects_unreconciled_line_taxes_and_adjustments(conn, cfg, ein
             core.import_einvoice(conn, cfg, raw)
     assert not core.list_invoices(conn)
     assert not list(core.DOC_DIR.rglob("*.*"))
+
+
+def test_period_closed_during_einvoice_storage_rolls_back(conn, cfg, einvoices, monkeypatch):
+    make_directory = core.beleg_dir
+
+    def close_before_storage(*args):
+        core.close_period("2026-02")
+        return make_directory(*args)
+
+    monkeypatch.setattr(core, "beleg_dir", close_before_storage)
+    with pytest.raises(ValueError, match="festgeschrieben"):
+        core.import_einvoice(conn, cfg, einvoices[0])
+    assert core.is_period_closed("2026-02")
+    assert not core.list_invoices(conn)
+    assert not conn.execute("SELECT * FROM invoice_items").fetchall()
+    assert not list(core.DOC_DIR.rglob("*.*"))
+
+
+def test_einvoice_rejects_conflicting_cii_price_before_discount(conn, cfg, einvoices):
+    marker = b"<r:NetPriceProductTradePrice>"
+    gross = (b"<r:GrossPriceProductTradePrice><r:ChargeAmount>120</r:ChargeAmount>"
+             b"<r:AppliedTradeAllowanceCharge><r:ChargeIndicator><u:Indicator>false</u:Indicator>"
+             b"</r:ChargeIndicator><r:ActualAmount>30</r:ActualAmount></r:AppliedTradeAllowanceCharge>"
+             b"</r:GrossPriceProductTradePrice>")
+    with pytest.raises(ValueError, match="Abschl"):
+        core.import_einvoice(conn, cfg, einvoices[1].replace(marker, gross + marker))
+    assert not core.list_invoices(conn)
+    assert not list(core.DOC_DIR.rglob("*.*"))

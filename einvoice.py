@@ -203,7 +203,8 @@ def read_cii(root):
     parties = one(trade, "r:ApplicableHeaderTradeAgreement")
     settlement = one(trade, "r:ApplicableHeaderTradeSettlement")
     require(text(doc, "r:TypeCode") == "380" and text(settlement, "r:InvoiceCurrencyCode") == "EUR")
-    require(not trade.findall(".//r:SpecifiedTradeAllowanceCharge", NS))
+    require(not trade.findall(".//r:SpecifiedTradeAllowanceCharge", NS)
+            and not trade.findall(".//r:AppliedTradeAllowanceCharge", NS))
     tax = one(settlement, "r:ApplicableTradeTax")
     check_tax(tax, True)
     totals = one(settlement, "r:SpecifiedTradeSettlementHeaderMonetarySummation")
@@ -227,6 +228,11 @@ def read_cii(root):
                      one(line, "r:SpecifiedLineTradeAgreement/r:NetPriceProductTradePrice"),
                      one(line, "r:SpecifiedLineTradeDelivery/r:BilledQuantity"),
                      tax_line, amount(summary, "r:LineTotalAmount"), True)
+        gross_price = one(line, "r:SpecifiedLineTradeAgreement/r:GrossPriceProductTradePrice", True)
+        if gross_price is not None:
+            require(amount(gross_price, "r:ChargeAmount") == entry["unit_price"])
+            if one(gross_price, "r:BasisQuantity", True) is not None:
+                require(amount(gross_price, "r:BasisQuantity") == 1)
         for node, tag, key in ((tax_line, "r:BasisAmount", "basis"),
                                (tax_line, "r:CalculatedAmount", "calculated_vat"),
                                (summary, "r:TaxTotalAmount", "total_vat"),

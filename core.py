@@ -12,7 +12,7 @@ import sqlite3
 import tomllib
 import unicodedata
 from collections import Counter, defaultdict, namedtuple
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from hashlib import sha256
@@ -612,13 +612,17 @@ def close_period(token: str) -> list:
     tok = (token or "").strip()
     if not tok:
         raise ValueError("Kein Zeitraum angegeben.")
-    s = load_settings()
-    cp = list(s.get("closed_periods", []))
-    if tok not in cp:
-        cp.append(tok)
-    s["closed_periods"] = cp
-    save_settings(s)
-    return cp
+    # Serialize closure with the final e-invoice check and insert, including other processes.
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(DB_PATH)) as ledger, ledger:
+        ledger.execute("BEGIN IMMEDIATE")
+        s = load_settings()
+        cp = list(s.get("closed_periods", []))
+        if tok not in cp:
+            cp.append(tok)
+        s["closed_periods"] = cp
+        save_settings(s)
+        return cp
 
 
 def reopen_period(token: str) -> list:
@@ -1628,6 +1632,8 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
     if owns_transaction:
         conn.execute("BEGIN IMMEDIATE")
     with conn if owns_transaction else nullcontext():
+        if original_path:
+            _guard_open_period(issue_date, "Import")
         if imported_due_date and number and not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{4,18}", number):
             # Only numbers in the local scheme reserve a monthly sequence number.
             year, month, seq = issue_d.year, issue_d.month, 0
