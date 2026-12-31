@@ -69,7 +69,8 @@ def test_setup_schreibt_config_und_leitet_weiter(frisch):
     assert cfg["business"]["address_lines"] == ["Beispielweg 7", "20095 Hamburg", "Germany"]
     assert cfg["invoice"]["payment_terms_days"] == 30
     assert cfg["tax"]["taxation"] == "soll" and cfg["tax"]["va_period"] == "month"
-    assert cfg["bookkeeping"]["expense_accounts"], "Kontenrahmen wurde mitgeschrieben"
+    assert cfg["bookkeeping"]["expense_accounts"] == []
+    assert core.expense_accounts(cfg) == core.DEFAULT_EXPENSE_ACCOUNTS
 
 
 def test_kontoinhaber_faellt_auf_inhaber_zurueck(frisch):

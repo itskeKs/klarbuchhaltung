@@ -730,6 +730,15 @@
       });
     }
     window.klarEnhanceSelects = klarEnhanceSelects;
+    function klarClearVatAfterAccountChange(account, vat){
+      let previous = account.value;
+      account.addEventListener('change', () => {
+        if(account.value === previous) return;
+        previous = account.value;
+        vat.value = '';
+        vat.dispatchEvent(new Event('change', {bubbles:true}));
+      });
+    }
     document.addEventListener('DOMContentLoaded', ()=>klarEnhanceSelects());
     document.addEventListener('click', e=>{ if(!e.target.closest('.kls') && !e.target.closest('.kls-panel')){
       document.querySelectorAll('.kls-panel').forEach(p=>p.hidden=true);

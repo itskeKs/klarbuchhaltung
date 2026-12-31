@@ -23,8 +23,9 @@
       <div><label>Beschreibung</label><input name="description"></div>
       <div><label>Bruttobetrag (€)</label><input name="gross" placeholder="0,00" required></div>
       <div><label>Vorsteuersatz %</label>
-        <select name="vat_rate">
-          <option value="19" {{ 'selected' if default_rate==19 }}>19 %</option>
+        <select name="vat_rate" required>
+          <option value="">Steuer wählen</option>
+          <option value="19">19 %</option>
           <option value="7">7 %</option>
           <option value="0">0 % (keine Vorsteuer)</option>
         </select>
