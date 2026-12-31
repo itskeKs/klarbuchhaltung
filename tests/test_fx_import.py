@@ -190,3 +190,66 @@ def test_sumup_preserves_existing_pdf(conn, cfg, sumup_csv, existing, incoming):
     assert path.read_bytes() == original
     assert not result["created"] and "Rechnungsnummer" in result["errors"][0]
     assert len(core.list_invoices(conn)) == 1
+
+
+@pytest.mark.pdf
+@pytest.mark.parametrize("incoming, outcome", [("test-001", "errors"), ("TEST-001", "skipped")])
+def test_sumup_interleaved_imports_preserve_first_pdf(conn, cfg, sumup_csv, monkeypatch, incoming, outcome):
+    header, first, second = sumup_csv.splitlines()
+    create = core.create_invoice
+
+    def interleave(*args, **kwargs):
+        monkeypatch.setattr(core, "create_invoice", create)
+        other = core.db()
+        try:
+            result = core.import_invoices_csv(other, cfg, header + "\n" + first)
+            assert result["created"] == ["TEST-001"]
+            invoice = core.get_invoice_by_number(other, "TEST-001")
+            path = core.abs_pfad(invoice["pdf_path"])
+            original = path.read_bytes()
+        finally:
+            other.close()
+        try:
+            return create(*args, **kwargs)
+        finally:
+            assert path.read_bytes() == original
+
+    monkeypatch.setattr(core, "create_invoice", interleave)
+    text = header + "\n" + second.replace("TEST-002", incoming)
+    result = core.import_invoices_csv(conn, cfg, text)
+    assert not result["created"] and len(result[outcome]) == 1
+    assert not result["skipped" if outcome == "errors" else "errors"]
+    assert len(core.list_invoices(conn)) == 1
+    assert not conn.in_transaction
+
+
+@pytest.mark.pdf
+def test_klar_import_preserves_sumup_pdf(conn, cfg, sumup_csv):
+    header, first, _ = sumup_csv.splitlines()
+    number = "INV-2026-10-0001"
+    core.import_invoices_csv(conn, cfg, header + "\n" + first.replace("TEST-001", number))
+    path = core.abs_pfad(core.get_invoice_by_number(conn, number)["pdf_path"])
+    original = path.read_bytes()
+    text = CSV.replace("2026-05-0001", number.lower()).replace("2026-05-01", "2026-10-01")
+    result = core.import_invoices_csv(conn, cfg, text)
+    assert not result["created"] and "Rechnungsnummer" in result["errors"][0]
+    assert path.read_bytes() == original
+    assert len(core.list_invoices(conn)) == 1
+    assert not conn.in_transaction
+
+
+def test_sumup_rejects_amounts_that_lose_cents_in_storage(conn, cfg, sumup_csv):
+    header, _, second = sumup_csv.splitlines()
+    text = header + "\n" + second.replace(
+        "200;38;238;EUR", "9999999999999999,00;1899999999999999,81;11899999999999998,81;EUR")
+    result = core.import_invoices_csv(conn, cfg, text, render=False)
+    assert not result["created"] and "centgenau" in result["errors"][0]
+    assert not core.list_invoices(conn) and not core.list_customers(conn)
+
+
+@pytest.mark.parametrize("number", ["1", "9" * 80])
+def test_sumup_unambiguous_numeric_lookup(conn, cfg, sumup_csv, number):
+    header, _, second = sumup_csv.splitlines()
+    text = header + "\n" + second.replace("TEST-002", number)
+    core.import_invoices_csv(conn, cfg, text, render=False)
+    assert core.find_invoice(conn, number)["number"] == number

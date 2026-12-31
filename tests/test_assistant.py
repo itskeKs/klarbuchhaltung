@@ -158,6 +158,21 @@ def test_record_payment(sandbox):
     assert core.list_transactions(core.db())[0]["category"] == "einnahme_rechnung"
 
 
+def test_record_payment_rejects_ambiguous_invoice_number(conn, cfg, make_invoice, customer, sumup_csv):
+    invoice = make_invoice(customer=customer)
+    number = str(invoice["id"])
+    header, _, second = sumup_csv.splitlines()
+    text = header + "\n" + second.replace("TEST-002", number)
+    core.import_invoices_csv(conn, cfg, text, render=False)
+    result = call("record_payment", number=number, paid_date="2026-10-10")
+    assert "mehrdeutig" in result["error"]
+    assert all(not row["paid_date"] for row in core.list_invoices(conn))
+    assert not core.list_transactions(conn)
+    assert call("mark_invoice_paid", number=number, paid_date="2026-10-10")["ok"]
+    assert core.get_invoice_by_number(conn, number)["paid_date"] == "2026-10-10"
+    assert not core.get_invoice(conn, invoice["id"])["paid_date"]
+
+
 def test_delete_invoice(sandbox):
     call("create_invoice", customer_name="ACME", kind="domestic", issue_date="2026-03-10",
          items=[{"description": "X", "unit_price": 1000, "quantity": 1, "vat_rate": 19}])

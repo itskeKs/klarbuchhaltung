@@ -99,12 +99,10 @@ def parse_items(specs: list[str], default_rate) -> list[dict]:
 
 def find_invoice(conn, ident: str):
     """Rechnung über Nummer oder numerische ID finden."""
-    inv = core.get_invoice_by_number(conn, ident)
-    if inv is None and str(ident).isdigit():
-        inv = core.get_invoice(conn, int(ident))
-    if inv is None:
-        fail(f"Rechnung '{ident}' nicht gefunden.")
-    return inv
+    try:
+        return core.find_invoice(conn, ident)
+    except ValueError as exc:
+        fail(str(exc))
 
 
 # ── Eingabe-Helfer (interaktiver Modus) ──────────────────────────────────
