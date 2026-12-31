@@ -321,3 +321,17 @@ def test_einvoice_rejects_malformed_or_unrepresentable_service_dates(conn, einvo
                 ubl.replace(b"<b:StartDate>2026-01-01</b:StartDate>", b"")):
         with pytest.raises(ValueError):
             core.read_einvoice(conn, raw)
+
+
+def test_einvoice_rejects_unreconciled_line_taxes_and_adjustments(conn, cfg, einvoices):
+    ubl, cii, _, _ = einvoices
+    tax = b'<a:TaxTotal><b:TaxAmount currencyID="EUR">1</b:TaxAmount></a:TaxTotal>'
+    marker = b"<r:SpecifiedTradeSettlementLineMonetarySummation>"
+    for raw in (ubl.replace(b"<a:Item>", tax + b"<a:Item>"),
+                cii.replace(marker, marker + b"<r:TaxBasisTotalAmount>10</r:TaxBasisTotalAmount>"),
+                cii.replace(marker, marker + b"<r:ChargeTotalAmount>30</r:ChargeTotalAmount>"),
+                cii.replace(marker, marker + b"<r:AllowanceTotalAmount>1</r:AllowanceTotalAmount>")):
+        with pytest.raises(ValueError):
+            core.import_einvoice(conn, cfg, raw)
+    assert not core.list_invoices(conn)
+    assert not list(core.DOC_DIR.rglob("*.*"))

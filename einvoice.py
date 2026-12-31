@@ -159,9 +159,19 @@ def read_ubl(root):
     lines = root.findall("a:InvoiceLine", NS)
     delivery = ubl_date(root, "a:Delivery/b:ActualDeliveryDate", True)
     start, end = service_period(root, lines, delivery)
-    items = [item(one(line, "a:Item"), one(line, "a:Price"), one(line, "b:InvoicedQuantity"),
-                  one(line, "a:Item/a:ClassifiedTaxCategory"), amount(line, "b:LineExtensionAmount"))
-             for line in lines]
+    items = []
+    for line in lines:
+        entry = item(one(line, "a:Item"), one(line, "a:Price"), one(line, "b:InvoicedQuantity"),
+                     one(line, "a:Item/a:ClassifiedTaxCategory"), amount(line, "b:LineExtensionAmount"))
+        line_tax = one(line, "a:TaxTotal", True)
+        if line_tax is not None:
+            entry["total_vat"] = amount(line_tax, "b:TaxAmount")
+            breakdown = one(line_tax, "a:TaxSubtotal", True)
+            if breakdown is not None:
+                check_tax(one(breakdown, "a:TaxCategory"), False)
+                entry["basis"] = amount(breakdown, "b:TaxableAmount")
+                entry["calculated_vat"] = amount(breakdown, "b:TaxAmount")
+        items.append(entry)
     return dict(number=text(root, "b:ID"), issue_date=ubl_date(root, "b:IssueDate"),
                 due_date=ubl_date(root, "b:DueDate"),
                 service_from=start,
@@ -207,6 +217,12 @@ def read_cii(root):
         details.append(detail)
         tax_line = one(detail, "r:ApplicableTradeTax")
         summary = one(detail, "r:SpecifiedTradeSettlementLineMonetarySummation")
+        if one(summary, "r:TaxBasisTotalAmount", True) is not None:
+            if amount(summary, "r:TaxBasisTotalAmount") != amount(summary, "r:LineTotalAmount"):
+                raise ValueError("Die Steuerbasis stimmt nicht mit dem Positionsbetrag überein.")
+        for key in ("r:ChargeTotalAmount", "r:AllowanceTotalAmount"):
+            if one(summary, key, True) is not None:
+                require(amount(summary, key) == 0)
         entry = item(one(line, "r:SpecifiedTradeProduct"),
                      one(line, "r:SpecifiedLineTradeAgreement/r:NetPriceProductTradePrice"),
                      one(line, "r:SpecifiedLineTradeDelivery/r:BilledQuantity"),
