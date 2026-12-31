@@ -12,7 +12,7 @@ import sqlite3
 import tomllib
 import unicodedata
 from collections import Counter, defaultdict, namedtuple
-from contextlib import nullcontext
+from contextlib import closing, nullcontext
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from hashlib import sha256
@@ -612,13 +612,17 @@ def close_period(token: str) -> list:
     tok = (token or "").strip()
     if not tok:
         raise ValueError("Kein Zeitraum angegeben.")
-    s = load_settings()
-    cp = list(s.get("closed_periods", []))
-    if tok not in cp:
-        cp.append(tok)
-    s["closed_periods"] = cp
-    save_settings(s)
-    return cp
+    # Serialize closure with the final e-invoice check and insert, including other processes.
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(DB_PATH)) as ledger, ledger:
+        ledger.execute("BEGIN IMMEDIATE")
+        s = load_settings()
+        cp = list(s.get("closed_periods", []))
+        if tok not in cp:
+            cp.append(tok)
+        s["closed_periods"] = cp
+        save_settings(s)
+        return cp
 
 
 def reopen_period(token: str) -> list:
@@ -1512,12 +1516,70 @@ def _invoice_pdf_key(number: str) -> str:
     return unicodedata.normalize("NFD", number).casefold()
 
 
+def read_einvoice(conn, raw):
+    import einvoice
+
+    inv = einvoice.parse(raw)
+    number = inv["number"]
+    if len(number) > 80 or re.search(r"[/\\\x00-\x1f]", number):
+        raise ValueError("Bitte eine gültige Rechnungsnummer ohne Pfad angeben.")
+    if get_invoice_by_number(conn, number):
+        raise InvoiceNumberExists(f"Rechnungsnummer {number} existiert bereits.")
+    _guard_open_period(inv["issue_date"], "Import")
+    if home_currency() != "EUR":
+        raise ValueError("Der Import ist nur bei EUR als Hauswährung möglich.")
+    inv["service_from"] = inv["service_from"] or inv["issue_date"]
+    if inv["service_to"] and inv["service_from"] > inv["service_to"]:
+        raise ValueError("Ungültiger Leistungszeitraum.")
+    if not inv["items"]:
+        raise ValueError("Rechnungspositionen fehlen.")
+    for line in inv["items"]:
+        if line["quantity"] <= 0 or money(line["quantity"] * line["unit_price"]) != line["line_net"]:
+            raise ValueError("Menge, Einzelpreis und Positionsbetrag stimmen nicht überein.")
+        net = line["line_net"]
+        vat = money(net * line["vat_rate"] / 100)
+        for key, expected in (("basis", net), ("calculated_vat", vat), ("total_vat", vat), ("gross", net + vat)):
+            if line.get(key, expected) != expected:
+                raise ValueError("Netto, USt. und Brutto der Rechnungsposition stimmen nicht überein.")
+        if any(Decimal(str(float(line[key]))) != line[key] for key in ("quantity", "unit_price")):
+            raise ValueError("Menge oder Einzelpreis kann nicht genau gespeichert werden.")
+    net = sum(line["line_net"] for line in inv["items"])
+    vat = money(net * 19 / 100)
+    gross = net + vat
+    if net <= 0 or set(inv.pop("nets")) != {net} or set(inv.pop("taxes")) != {vat} or set(inv.pop("grosses")) != {gross}:
+        raise ValueError("Positionen, Netto, 19 % USt., Brutto und offener Betrag müssen übereinstimmen.")
+    inv.update(net=net, vat=vat, gross=gross)
+    return inv
+
+
+def import_einvoice(conn, cfg, raw):
+    from tempfile import NamedTemporaryFile
+
+    inv = read_einvoice(conn, raw)
+    issuer = inv["issuer"]
+    notes = "\n".join(filter(None, (issuer["name"], issuer["address"], issuer["vat_id"])))
+    directory = beleg_dir("ausgang", inv["issue_date"])
+    suffix = ".pdf" if raw.startswith(b"%PDF-") else ".xml"
+    original = NamedTemporaryFile(dir=directory, prefix="E-Rechnung-", suffix=suffix, delete=False)
+    try:
+        with original:
+            original.write(raw)
+        return create_invoice(conn, cfg, customer=inv["customer"], kind="domestic", number=inv["number"],
+                              issue_date=inv["issue_date"], imported_due_date=inv["due_date"],
+                              service_from=inv["service_from"], service_to=inv["service_to"],
+                              items=inv["items"], notes=notes, render=False, original_path=rel_pfad(original.name))
+    except Exception:
+        Path(original.name).unlink(missing_ok=True)
+        raise
+
+
 def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
                    service_from: str, service_to: str | None,
                    items: list[dict], notes: str | None = None,
                    number: str | None = None, paid_date: str | None = None,
                    render: bool = True, supply_type: str | None = None,
-                   imported_due_date: str | None = None, _payment_references=None):
+                   imported_due_date: str | None = None, original_path: str | None = None,
+                   _payment_references=None):
     """items: [{description, quantity, unit, unit_price, vat_rate}] – Beträge als str/Decimal.
     number: bestehende Nummer übernehmen (Import); sonst automatisch je Monat.
     paid_date: falls schon bezahlt. render: PDF erzeugen (beim Import optional).
@@ -1572,6 +1634,8 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
         conn.execute("BEGIN IMMEDIATE")
     with conn if owns_transaction else nullcontext():
         supplied_number = number
+        if original_path:
+            _guard_open_period(issue_date, "Import")
         if imported_due_date and number and not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{4,18}", number):
             # Only numbers in the local scheme reserve a monthly sequence number.
             year, month, seq = issue_d.year, issue_d.month, 0
@@ -1598,11 +1662,11 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
                (number, year, month, seq, customer_id, customer_name, customer_address,
                 customer_vat_id, issue_date, service_from, service_to, due_date, paid_date,
                 kind, net, vat, gross, notes, pdf_path, created_at, supply_type)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?)""",
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (number, year, month, seq, cust["id"], cust["name"],
              cust["address"], cust["vat_id"], issue_date, service_from,
              service_to or None, due, None if receipt else paid_date or None, kind, float(net), float(vat),
-             float(gross), notes or None, _now(), supply),
+             float(gross), notes or None, original_path, _now(), supply),
         )
         invoice_id = cur_.lastrowid
         for i in norm:
@@ -1778,6 +1842,8 @@ def send_invoice_email(conn, invoice_id: int, to_email: str, subject: str, body:
     msg.set_content(body or f"Anbei die Rechnung {inv['number']}.")
 
     pdf_path = abs_pfad(inv["pdf_path"])
+    if pdf_path and pdf_path.suffix == ".xml":
+        raise ValueError("Für diese Rechnung liegt nur ein XML-Original vor.")
     if pdf_path and pdf_path.exists():
         msg.add_attachment(pdf_path.read_bytes(), maintype="application", subtype="pdf",
                            filename=f"Rechnung_{inv['number']}.pdf")
@@ -4616,19 +4682,16 @@ def import_bank_rows(conn, rows: list, *, auto_match: bool = True, require_fx: b
 def _auto_match_transactions(conn) -> int:
     """Eingänge automatisch offenen Rechnungen zuordnen (gleicher Bruttobetrag, nächstes Datum)."""
     matched = 0
-    txs = conn.execute(
-        """SELECT * FROM transactions
-           WHERE amount > 0 AND invoice_id IS NULL AND amount_home IS NOT NULL
-             AND (ref IS NULL OR ref NOT LIKE ?)
-             AND category NOT IN ('einnahme_ust19', 'einnahme_ust7')""",
-        (ENABLE_BANKING_REF_PREFIX + "%",),
-    ).fetchall()
-    for t in txs:
-        cands = conn.execute(
-            """SELECT * FROM invoices WHERE ABS(gross - ?) < 0.005
-               AND id NOT IN (SELECT invoice_id FROM transactions WHERE invoice_id IS NOT NULL)""",
-            (t["amount_home"],),
-        ).fetchall()
+    receipts = """SELECT * FROM transactions
+                  WHERE amount > 0 AND invoice_id IS NULL AND amount_home IS NOT NULL
+                    AND (ref IS NULL OR ref NOT LIKE ?)
+                    AND category NOT IN ('einnahme_ust19', 'einnahme_ust7')"""
+    prefix = ENABLE_BANKING_REF_PREFIX + "%"
+    candidates = """SELECT * FROM invoices
+                    WHERE (paid_date IS NULL OR paid_date = '') AND ABS(gross - ?) < 0.005
+                      AND id NOT IN (SELECT invoice_id FROM transactions WHERE invoice_id IS NOT NULL)"""
+    for t in conn.execute(receipts, (prefix,)).fetchall():
+        cands = conn.execute(candidates, (t["amount_home"],)).fetchall()
         if not cands:
             continue
 
@@ -4638,8 +4701,15 @@ def _auto_match_transactions(conn) -> int:
             return abs((a - b).days)
 
         inv = min(cands, key=diff)
-        link_tx_invoice(conn, t["id"], inv["id"])
-        matched += 1
+        # Another request may have paid the invoice or assigned the receipt while we ranked them.
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            receipt = conn.execute(receipts + " AND id = ?", (prefix, t["id"])).fetchone()
+            if not receipt or not conn.execute(candidates + " AND id = ?",
+                                               (receipt["amount_home"], inv["id"])).fetchone():
+                continue
+            link_tx_invoice(conn, t["id"], inv["id"])
+            matched += 1
     return matched
 
 
@@ -5652,12 +5722,19 @@ def _vat_figures(conn, cfg, lo: str, hi: str) -> dict:
             FROM invoice_items it JOIN invoices i ON i.id = it.invoice_id
             WHERE {inv_where} AND i.kind = 'domestic'
               AND COALESCE(i.supply_type, 'service') != 'exempt'
-            GROUP BY it.vat_rate""",
+            GROUP BY it.invoice_id, it.vat_rate""",
         (lo, hi),
-    ).fetchall()
-    net_by_rate = {int(r["rate"]): money(r["net"] or 0) for r in rows}
-    net19, net7 = net_by_rate.get(19, Decimal(0)), net_by_rate.get(7, Decimal(0))
-    ust19, ust7 = money(net19 * Decimal("0.19")), money(net7 * Decimal("0.07"))
+    )
+    # Round each invoice's subtotal at each rate before accumulating the period.
+    net19 = net7 = ust19 = ust7 = Decimal(0)
+    for row in rows:
+        net = money(row["net"] or 0)
+        if row["rate"] == 19:
+            net19 += net
+            ust19 += money(net * Decimal("0.19"))
+        elif row["rate"] == 7:
+            net7 += net
+            ust7 += money(net * Decimal("0.07"))
 
     for tx in conn.execute(
         """SELECT category, amount FROM transactions
@@ -5808,8 +5885,14 @@ def vat_annual(conn, cfg, year: int) -> dict:
     return fig
 
 
+def is_einvoice(inv):
+    return bool(inv and Path(inv["pdf_path"] or "").name.startswith("E-Rechnung-"))
+
+
 def set_invoice_pdf(conn, invoice_id: int, data: bytes, filename: str = "") -> "Path":
     inv = get_invoice(conn, invoice_id)
+    if is_einvoice(inv):
+        raise ValueError("Das Original einer E-Rechnung kann nicht ersetzt werden.")
     dest = beleg_dir("ausgang", inv["paid_date"] or inv["issue_date"]) / f"Invoice-{inv['number']}.pdf"
     dest.write_bytes(data)
     conn.execute("UPDATE invoices SET pdf_path = ? WHERE id = ?", (rel_pfad(dest), invoice_id))
@@ -5820,6 +5903,8 @@ def set_invoice_pdf(conn, invoice_id: int, data: bytes, filename: str = "") -> "
 def regenerate_invoice_pdf(conn, cfg, invoice_id: int) -> "Path":
     """PDF einer bestehenden Rechnung neu erzeugen (z. B. nach geändertem Briefkopf)."""
     inv = get_invoice(conn, invoice_id)
+    if is_einvoice(inv):
+        raise ValueError("Das Original einer E-Rechnung kann nicht ersetzt werden.")
     if not inv:
         raise ValueError("Rechnung nicht gefunden.")
     items = get_invoice_items(conn, invoice_id)

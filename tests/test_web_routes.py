@@ -410,3 +410,112 @@ def test_einstellungen_zeigen_den_beta_hinweis(client):
     html = client.get("/settings").get_data(as_text=True)
     assert "Beta" in html and "eigene Gefahr" in html
     assert "ersetzt keine" in html
+
+
+def test_outgoing_einvoice_confirmation(client, conn, einvoices):
+    import hashlib
+
+    ubl, cii, pdf, plain = einvoices
+    for name, raw, number, item, gross in [
+        ("test.xml", ubl, "XR-001", "Beratung", 119),
+        ("test.pdf", pdf, "ZF-002", "Wartung", 238),
+    ]:
+        def upload(confirm=""):
+            return client.post("/import", data={"file": (io.BytesIO(raw), name), "confirm": confirm})
+
+        preview = upload().get_data(as_text=True)
+        assert all(value in preview for value in (number, item, "Testfirma", "Beispiel GmbH", "01.03.2026"))
+        assert not core.get_invoice_by_number(conn, number)
+        digest = hashlib.sha256(raw).hexdigest()
+        assert digest in preview
+        assert upload(digest).status_code == 302
+        row = core.get_invoice_by_number(conn, number)
+        assert row["gross"] == gross and row["paid_date"] is None
+        assert row["due_date"] == "2026-03-01" and "Berlin" in row["customer_address"]
+        line, = core.get_invoice_items(conn, row["id"])
+        assert (line["description"], line["quantity"], line["unit"]) == (item, 2, "HUR")
+        original = client.get(f"/invoices/{row['id']}/pdf")
+        assert original.data == raw and name[-4:] in original.headers["Content-Disposition"]
+        assert "bereits" in upload().get_data(as_text=True)
+    assert sum(i["gross"] for i in core.list_invoices(conn)) == 357
+    assert not conn.execute("SELECT * FROM transactions").fetchall()
+    assert core.get_invoice_by_number(conn, "XR-001")["service_to"] == "2026-01-31"
+    assert "bereits" in client.post("/import", data={
+        "file": (io.BytesIO(cii), "test.xml")}).get_data(as_text=True)
+
+
+def test_invalid_einvoice_upload(client, conn, einvoices):
+    ubl, cii, pdf, plain = einvoices
+    for raw, ext in [(plain, "pdf"), (b"%PDF-broken", "pdf"), (b"<broken", "xml"),
+                     (b'<!DOCTYPE Invoice [<!ENTITY x SYSTEM "file:///missing">]>' + ubl, "xml"),
+                     (cii.replace(b"urn:cen.eu:en16931:2017", b"urn:other:profile"), "xml"),
+                     (ubl.replace(b"2026-02-01", b"2026-W05-7"), "xml"),
+                     (ubl.replace(b">119<", b">118<", 1), "xml"),
+                     (ubl.replace(b">DE<", b">AT<"), "xml"), (cii.replace(b"EUR", b"USD"), "xml"),
+                     (cii.replace(b">19<", b">7<", 1), "xml"), (cii.replace(b">238<", b">237<"), "xml")]:
+        response = client.post("/import", data={"file": (io.BytesIO(raw), "test." + ext)})
+        assert response.status_code == 400 and "prüfen" in response.get_data(as_text=True)
+    assert not core.list_invoices(conn) and not list(core.DOC_DIR.rglob("*.*"))
+
+
+def test_einvoice_preview_preserves_precise_prices_and_multiple_lines(client, conn, einvoices):
+    import hashlib
+
+    raw = einvoices[0]
+    start = raw.index(b"<a:InvoiceLine>")
+    line = raw[start:raw.index(b"</Invoice>")]
+    long_name = "Beratung " + "A" * 180
+    line = line.replace(b"Beratung", long_name.encode()).replace(b">50<", b">0.125<")
+    line = line.replace(b">100<", b">5<").replace(b">2<", b">40<")
+    raw = raw[:start] + b"".join(line.replace(b">1<", f">{i}<".encode()) for i in range(1, 21)) + b"</Invoice>"
+    response = client.post("/import", data={"file": (io.BytesIO(raw), "test.xml")})
+    preview = response.get_data(as_text=True)
+    assert preview.count("0,125 €") == 20 and long_name in preview
+    digest = hashlib.sha256(raw).hexdigest()
+    assert client.post("/import", data={"file": (io.BytesIO(raw), "test.xml"), "confirm": digest}).status_code == 302
+    inv, = core.list_invoices(conn)
+    assert inv["net"] == 100 and "Testfirma" in inv["notes"]
+    assert len(core.get_invoice_items(conn, inv["id"])) == 20
+
+
+def test_einvoice_preserves_separate_building_number(client, conn, einvoices):
+    import hashlib
+
+    raw = einvoices[0].replace(b"Testweg 1</b:StreetName>", b"Testweg</b:StreetName><b:BuildingNumber>6</b:BuildingNumber>")
+    preview = client.post("/import", data={"file": (io.BytesIO(raw), "test.xml")})
+    assert preview.data.count(b"Testweg 6") == 2
+    client.post("/import", data={"file": (io.BytesIO(raw), "test.xml"), "confirm": hashlib.sha256(raw).hexdigest()})
+    inv, = core.list_invoices(conn)
+    assert "Testweg 6" in inv["customer_address"] and "Testweg 6" in inv["notes"]
+
+
+def test_einvoice_details_use_original_issuer(client, conn, einvoices):
+    for raw in (einvoices[0], einvoices[2]):
+        core.import_einvoice(conn, core.load_config(), raw)
+    page = client.get("/invoices?dir=out&year=2026").get_data(as_text=True)
+    assert page.count('data-issuer="Testfirma\nTestweg 1\n10115 Berlin\nDeutschland"') == 2
+
+
+def test_zugferd_xrechnung_attachment_with_sidecar(client, conn, einvoices):
+    import hashlib
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=400, height=600)
+    writer.add_attachment("gobl.json", b"{}")
+    writer.add_attachment("xrechnung.xml", einvoices[1])
+    stream = io.BytesIO()
+    writer.write(stream)
+    raw = stream.getvalue()
+
+    def upload(confirm=""):
+        return client.post("/import", data={"file": (io.BytesIO(raw), "example.pdf"), "confirm": confirm})
+
+    preview = upload()
+    assert preview.status_code == 200 and b"ZF-002" in preview.data
+    assert not core.list_invoices(conn)
+    assert upload(hashlib.sha256(raw).hexdigest()).status_code == 302
+    invoice, = core.list_invoices(conn)
+    assert invoice["gross"] == 238 and invoice["paid_date"] is None
+    assert client.get(f"/invoices/{invoice['id']}/pdf").data == raw
+    assert upload().status_code == 400

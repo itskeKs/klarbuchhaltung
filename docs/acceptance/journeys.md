@@ -173,3 +173,17 @@ After resolution it appears once with its booking date. Blake's CSV has only
 the column headers.
 
 [Banking guide](../../hosted/README.md) · [Regression tests](../../tests/test_hosted.py)
+
+## Import issued e-invoices
+
+In a fresh EUR ledger, open **Import** and choose the synthetic XRechnung XR-001
+(EUR 100 net, EUR 19 VAT). Select **Rechnung prüfen**, check the parties, dates,
+items and amounts and choose **Als offen importieren**. Repeat with the ZUGFeRD
+PDF ZF-002 (EUR 200 net, EUR 38 VAT).
+
+Both outgoing invoices are open. The overview shows EUR 357 outstanding.
+Download each original from its invoice and compare it with the upload. Upload both
+again. Each existing number is reported and the count stays at two.
+
+**Automated coverage** [Import and download](../../tests/test_web_routes.py) and
+[hosted isolation](../../tests/test_hosted.py).

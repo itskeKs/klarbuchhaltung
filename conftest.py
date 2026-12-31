@@ -208,3 +208,79 @@ def sumup_csv():
         "TEST-002;2.10.2026;Wartung;14.1.2027;200;38;238;EUR;1;EUR;200;38;238;"
         "Unbezahlt;;Beispiel AG;2;;;DE;DE;Inland\r\n"
     )
+
+
+@pytest.fixture
+def einvoices():
+    import io
+    from pypdf import PdfWriter
+
+    def party(role, name):
+        return f"""<a:Accounting{role}Party><a:Party>
+          <a:PostalAddress><b:StreetName>Testweg 1</b:StreetName><b:CityName>Berlin</b:CityName>
+          <b:PostalZone>10115</b:PostalZone><a:Country><b:IdentificationCode>DE</b:IdentificationCode></a:Country></a:PostalAddress>
+          <a:PartyLegalEntity><b:RegistrationName>{name}</b:RegistrationName></a:PartyLegalEntity>
+          </a:Party></a:Accounting{role}Party>"""
+
+    ubl = f"""<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
+        xmlns:a="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
+        xmlns:b="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+      <b:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0</b:CustomizationID>
+      <b:ID>XR-001</b:ID><b:IssueDate>2026-02-01</b:IssueDate><b:DueDate>2026-03-01</b:DueDate>
+      <b:InvoiceTypeCode>380</b:InvoiceTypeCode><b:DocumentCurrencyCode>EUR</b:DocumentCurrencyCode>
+      <a:InvoicePeriod><b:StartDate>2026-01-01</b:StartDate><b:EndDate>2026-01-31</b:EndDate></a:InvoicePeriod>
+      {party('Supplier', 'Testfirma')}{party('Customer', 'Beispiel GmbH')}
+      <a:TaxTotal><b:TaxAmount currencyID="EUR">19</b:TaxAmount><a:TaxSubtotal>
+        <b:TaxableAmount currencyID="EUR">100</b:TaxableAmount><b:TaxAmount currencyID="EUR">19</b:TaxAmount>
+        <a:TaxCategory><b:ID>S</b:ID><b:Percent>19</b:Percent></a:TaxCategory></a:TaxSubtotal></a:TaxTotal>
+      <a:LegalMonetaryTotal><b:LineExtensionAmount currencyID="EUR">100</b:LineExtensionAmount>
+        <b:TaxExclusiveAmount currencyID="EUR">100</b:TaxExclusiveAmount>
+        <b:TaxInclusiveAmount currencyID="EUR">119</b:TaxInclusiveAmount>
+        <b:PayableAmount currencyID="EUR">119</b:PayableAmount></a:LegalMonetaryTotal>
+      <a:InvoiceLine><b:ID>1</b:ID><b:InvoicedQuantity unitCode="HUR">2</b:InvoicedQuantity>
+        <b:LineExtensionAmount currencyID="EUR">100</b:LineExtensionAmount>
+        <a:Item><b:Name>Beratung</b:Name><a:ClassifiedTaxCategory><b:ID>S</b:ID>
+        <b:Percent>19</b:Percent></a:ClassifiedTaxCategory></a:Item>
+        <a:Price><b:PriceAmount currencyID="EUR">50</b:PriceAmount></a:Price></a:InvoiceLine></Invoice>""".encode()
+
+    def trade_party(role, name):
+        return f"""<r:{role}TradeParty><r:Name>{name}</r:Name><r:PostalTradeAddress>
+        <r:PostcodeCode>10115</r:PostcodeCode><r:LineOne>Testweg 1</r:LineOne>
+        <r:CityName>Berlin</r:CityName><r:CountryID>DE</r:CountryID></r:PostalTradeAddress></r:{role}TradeParty>"""
+
+    cii = f"""<x:CrossIndustryInvoice xmlns:x="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
+      xmlns:r="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100"
+      xmlns:u="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">
+      <x:ExchangedDocumentContext><r:GuidelineSpecifiedDocumentContextParameter>
+      <r:ID>urn:cen.eu:en16931:2017</r:ID></r:GuidelineSpecifiedDocumentContextParameter></x:ExchangedDocumentContext>
+      <x:ExchangedDocument><r:ID>ZF-002</r:ID><r:TypeCode>380</r:TypeCode>
+      <r:IssueDateTime><u:DateTimeString format="102">20260201</u:DateTimeString></r:IssueDateTime></x:ExchangedDocument>
+      <x:SupplyChainTradeTransaction><r:IncludedSupplyChainTradeLineItem>
+      <r:SpecifiedTradeProduct><r:Name>Wartung</r:Name></r:SpecifiedTradeProduct>
+      <r:SpecifiedLineTradeAgreement><r:NetPriceProductTradePrice><r:ChargeAmount>100</r:ChargeAmount>
+      </r:NetPriceProductTradePrice></r:SpecifiedLineTradeAgreement>
+      <r:SpecifiedLineTradeDelivery><r:BilledQuantity unitCode="HUR">2</r:BilledQuantity></r:SpecifiedLineTradeDelivery>
+      <r:SpecifiedLineTradeSettlement><r:ApplicableTradeTax><r:TypeCode>VAT</r:TypeCode><r:CategoryCode>S</r:CategoryCode>
+      <r:RateApplicablePercent>19</r:RateApplicablePercent></r:ApplicableTradeTax>
+      <r:SpecifiedTradeSettlementLineMonetarySummation><r:LineTotalAmount>200</r:LineTotalAmount>
+      </r:SpecifiedTradeSettlementLineMonetarySummation></r:SpecifiedLineTradeSettlement></r:IncludedSupplyChainTradeLineItem>
+      <r:ApplicableHeaderTradeAgreement>{trade_party('Seller','Testfirma')}{trade_party('Buyer','Beispiel GmbH')}</r:ApplicableHeaderTradeAgreement>
+      <r:ApplicableHeaderTradeSettlement><r:InvoiceCurrencyCode>EUR</r:InvoiceCurrencyCode>
+      <r:ApplicableTradeTax><r:CalculatedAmount>38</r:CalculatedAmount><r:TypeCode>VAT</r:TypeCode>
+      <r:BasisAmount>200</r:BasisAmount><r:CategoryCode>S</r:CategoryCode><r:RateApplicablePercent>19</r:RateApplicablePercent></r:ApplicableTradeTax>
+      <r:SpecifiedTradePaymentTerms><r:DueDateDateTime><u:DateTimeString format="102">20260301</u:DateTimeString></r:DueDateDateTime></r:SpecifiedTradePaymentTerms>
+      <r:SpecifiedTradeSettlementHeaderMonetarySummation><r:LineTotalAmount>200</r:LineTotalAmount>
+      <r:TaxBasisTotalAmount>200</r:TaxBasisTotalAmount><r:TaxTotalAmount currencyID="EUR">38</r:TaxTotalAmount>
+      <r:GrandTotalAmount>238</r:GrandTotalAmount><r:DuePayableAmount>238</r:DuePayableAmount>
+      </r:SpecifiedTradeSettlementHeaderMonetarySummation></r:ApplicableHeaderTradeSettlement>
+      </x:SupplyChainTradeTransaction></x:CrossIndustryInvoice>""".encode()
+    writer = PdfWriter()
+    writer.add_blank_page(width=400, height=600)
+    stream = io.BytesIO()
+    writer.write(stream)
+    plain = stream.getvalue()
+    writer.add_attachment("factur-x.xml", cii)
+    stream = io.BytesIO()
+    writer.write(stream)
+    standalone = cii.replace(b"urn:cen.eu:en16931:2017", b"urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0")
+    return ubl, standalone, stream.getvalue(), plain

@@ -367,3 +367,174 @@ def test_paid_sumup_distinguishes_competing_payment_details(conn, cfg, sumup_csv
     result = core.import_invoices_csv(conn, cfg, "\n".join([header, paid, other]), render=False)
     assert not result["errors"]
     assert core.get_transaction(conn, tid)["invoice_id"] == core.get_invoice_by_number(conn, "TEST-001")["id"]
+
+
+def test_einvoice_closed_period_and_storage_failure(conn, cfg, einvoices, monkeypatch):
+    ubl, cii, pdf, plain = einvoices
+    invoice = core.read_einvoice(conn, cii)
+    assert invoice["number"] == "ZF-002"
+    core.close_period("2026-02")
+    with pytest.raises(ValueError, match="festgeschrieben"):
+        core.import_einvoice(conn, cfg, cii)
+    monkeypatch.setattr(core, "beleg_dir", lambda *args: core.DOC_DIR / "missing")
+    with pytest.raises(OSError):
+        core.import_einvoice(conn, cfg, ubl.replace(b"2026-02-01", b"2026-03-01"))
+    assert not core.list_invoices(conn)
+    assert not conn.execute("SELECT * FROM invoice_items").fetchall()
+
+
+def test_einvoice_line_service_periods(conn, cfg, einvoices):
+    ubl, cii, _, _ = einvoices
+    period = ubl[ubl.index(b"<a:InvoicePeriod>"):ubl.index(b"</a:InvoicePeriod>") + len(b"</a:InvoicePeriod>")]
+    line_only = ubl.replace(period, b"").replace(b"<a:Item>", period + b"<a:Item>")
+    cii_period = (b"<r:BillingSpecifiedPeriod>"
+                  b'<r:StartDateTime><u:DateTimeString format="102">20260101</u:DateTimeString></r:StartDateTime>'
+                  b'<r:EndDateTime><u:DateTimeString format="102">20260131</u:DateTimeString></r:EndDateTime>'
+                  b"</r:BillingSpecifiedPeriod>")
+    marker = b"<r:SpecifiedTradeSettlementLineMonetarySummation>"
+    cii = cii.replace(marker, cii_period + marker)
+    conflicting = ubl.replace(b"<a:Item>", period.replace(b"01-01", b"01-10") + b"<a:Item>")
+    with pytest.raises(ValueError, match="Leistungszeitraum"):
+        core.import_einvoice(conn, cfg, conflicting)
+    assert not core.list_invoices(conn)
+    for raw in (line_only, cii):
+        for row in (core.read_einvoice(conn, raw), core.import_einvoice(conn, cfg, raw)):
+            assert (row["service_from"], row["service_to"]) == ("2026-01-01", "2026-01-31")
+
+
+def test_einvoice_original_cannot_be_replaced(conn, cfg, einvoices):
+    assert not core.is_einvoice({"pdf_path": "Invoice-E-Rechnung-123.pdf"})
+    for raw in (einvoices[0], einvoices[2]):
+        invoice = core.import_einvoice(conn, cfg, raw)
+        assert core.is_einvoice(invoice)
+        with pytest.raises(ValueError, match="Original"):
+            core.set_invoice_pdf(conn, invoice["id"], b"replacement")
+        with pytest.raises(ValueError, match="Original"):
+            core.regenerate_invoice_pdf(conn, cfg, invoice["id"])
+        assert core.abs_pfad(invoice["pdf_path"]).read_bytes() == raw
+
+
+def test_einvoice_rejects_conflicting_cii_line_amounts(conn, cfg, einvoices):
+    ubl, cii, _, _ = einvoices
+    for marker, field in [
+        (b"<r:ApplicableTradeTax>", b"<r:CalculatedAmount>1</r:CalculatedAmount>"),
+        (b"<r:ApplicableTradeTax>", b"<r:BasisAmount>1</r:BasisAmount>"),
+        (b"<r:SpecifiedTradeSettlementLineMonetarySummation>", b"<r:TaxTotalAmount>1</r:TaxTotalAmount>"),
+        (b"<r:SpecifiedTradeSettlementLineMonetarySummation>", b"<r:GrandTotalAmount>201</r:GrandTotalAmount>"),
+    ]:
+        with pytest.raises(ValueError):
+            core.import_einvoice(conn, cfg, cii.replace(marker, marker + field, 1))
+    assert not core.list_invoices(conn)
+
+
+def test_einvoice_rejects_malformed_or_unrepresentable_service_dates(conn, einvoices):
+    ubl, cii, _, _ = einvoices
+    delivery = b"<a:Delivery><b:ActualDeliveryDate>2026-03-15</b:ActualDeliveryDate></a:Delivery>"
+    for raw in (ubl.replace(b"<a:TaxTotal>", delivery + b"<a:TaxTotal>"),
+                cii.replace(b">20260301<", b">20260301<r:Extra/><"),
+                ubl.replace(b"<b:StartDate>2026-01-01</b:StartDate>", b"")):
+        with pytest.raises(ValueError):
+            core.read_einvoice(conn, raw)
+
+
+def test_einvoice_rejects_unreconciled_line_taxes_and_adjustments(conn, cfg, einvoices):
+    ubl, cii, _, _ = einvoices
+    tax = b'<a:TaxTotal><b:TaxAmount currencyID="EUR">1</b:TaxAmount></a:TaxTotal>'
+    marker = b"<r:SpecifiedTradeSettlementLineMonetarySummation>"
+    for raw in (ubl.replace(b"<a:Item>", tax + b"<a:Item>"),
+                cii.replace(marker, marker + b"<r:TaxBasisTotalAmount>10</r:TaxBasisTotalAmount>"),
+                cii.replace(marker, marker + b"<r:ChargeTotalAmount>30</r:ChargeTotalAmount>"),
+                cii.replace(marker, marker + b"<r:AllowanceTotalAmount>1</r:AllowanceTotalAmount>")):
+        with pytest.raises(ValueError):
+            core.import_einvoice(conn, cfg, raw)
+    assert not core.list_invoices(conn)
+    assert not list(core.DOC_DIR.rglob("*.*"))
+
+
+def test_period_closed_during_einvoice_storage_rolls_back(conn, cfg, einvoices, monkeypatch):
+    make_directory = core.beleg_dir
+
+    def close_before_storage(*args):
+        core.close_period("2026-02")
+        return make_directory(*args)
+
+    monkeypatch.setattr(core, "beleg_dir", close_before_storage)
+    with pytest.raises(ValueError, match="festgeschrieben"):
+        core.import_einvoice(conn, cfg, einvoices[0])
+    assert core.is_period_closed("2026-02")
+    assert not core.list_invoices(conn)
+    assert not conn.execute("SELECT * FROM invoice_items").fetchall()
+    assert not list(core.DOC_DIR.rglob("*.*"))
+
+
+def test_einvoice_rejects_conflicting_cii_price_before_discount(conn, cfg, einvoices):
+    marker = b"<r:NetPriceProductTradePrice>"
+    gross = (b"<r:GrossPriceProductTradePrice><r:ChargeAmount>120</r:ChargeAmount>"
+             b"<r:AppliedTradeAllowanceCharge><r:ChargeIndicator><u:Indicator>false</u:Indicator>"
+             b"</r:ChargeIndicator><r:ActualAmount>30</r:ActualAmount></r:AppliedTradeAllowanceCharge>"
+             b"</r:GrossPriceProductTradePrice>")
+    with pytest.raises(ValueError, match="Abschl"):
+        core.import_einvoice(conn, cfg, einvoices[1].replace(marker, gross + marker))
+    assert not core.list_invoices(conn)
+    assert not list(core.DOC_DIR.rglob("*.*"))
+
+
+def test_einvoice_rejects_partial_balances_before_creating_open_invoice(conn, cfg, einvoices):
+    ubl, cii, _, _ = einvoices
+    marker = b"</r:LineTotalAmount>"
+    prepaid = b"<r:TotalPrepaidAmount>10</r:TotalPrepaidAmount><r:DuePayableAmount>228</r:DuePayableAmount>"
+    payment = b'<a:PrepaidPayment><b:PaidAmount currencyID="EUR">10</b:PaidAmount></a:PrepaidPayment>'
+    for raw in (cii.replace(marker, marker + prepaid, 1),
+                cii.replace(marker, marker + b"<r:DuePayableAmount>228</r:DuePayableAmount>", 1),
+                ubl.replace(b"<a:TaxTotal>", payment + b"<a:TaxTotal>")):
+        with pytest.raises(ValueError):
+            core.import_einvoice(conn, cfg, raw)
+    assert not core.list_invoices(conn)
+    assert not list(core.DOC_DIR.rglob("*.*"))
+
+
+def test_paid_import_preserves_invoice_rounding(conn, cfg, sumup_csv):
+    header, row, _ = sumup_csv.splitlines()
+    row = row.replace("100,00;19,00;119,00", "100,03;19,01;119,04").replace(
+        "100;19;119", "100.03;19.01;119.04").replace("119.00", "119.04")
+    text = "\n".join([header, row, row.replace("TEST-001", "TEST-003")])
+    ids = [direct_receipt(conn, f"{number} Müller GmbH", amount=119.04)
+           for number in ("TEST-001", "TEST-003")]
+    for attempt in range(3):
+        if attempt:
+            result = core.import_invoices_csv(conn, cfg, text, render=False)
+            assert not result["errors"]
+            assert len(result["created" if attempt == 1 else "skipped"]) == 2
+            assert all(core.get_transaction(conn, tid)["invoice_id"] for tid in ids)
+        vat = core.vat_data(conn, cfg, 2026, 4)
+        income = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert vat["ust19"] == core.money(income["umsatz_ust"]) == core.money("38.02")
+        assert vat["net19"] == core.money(income["income_net"]) == core.money("200.06")
+        assert core.money(income["betriebseinnahmen"]) == core.money("238.08")
+
+
+@pytest.mark.parametrize("closed", [False, True])
+@pytest.mark.parametrize("taxation", ["ist", "soll"])
+def test_historical_vat_rounds_per_invoice_and_rate(conn, cfg, closed, taxation):
+    cfg["tax"]["taxation"] = taxation
+    for _ in range(2):
+        core.create_invoice(
+            conn, cfg, customer=core.adhoc_customer("Muster"), kind="domestic",
+            issue_date="2023-02-01", service_from="2023-02-01", service_to=None,
+            paid_date="2023-02-10", render=False,
+            items=[{"description": "Service", "unit_price": price, "vat_rate": rate}
+                   for price, rate in [("50.01", 19), ("50.02", 19), ("100.06", 7)]])
+    if closed:
+        core.close_period("2023-02")
+    before = list(conn.iterdump())
+    locks = core.closed_periods()
+    reports = [core.vat_data(conn, cfg, 2023, 1), core.vat_annual(conn, cfg, 2023)]
+    assert list(conn.iterdump()) == before
+    assert core.closed_periods() == locks
+    assert core.is_period_closed("2023-02") == closed
+    if closed:
+        with pytest.raises(ValueError, match="festgeschrieben"):
+            direct_receipt(conn, "Locked", date="2023-02-10")
+    for report in reports:
+        assert [report[k] for k in ("net19", "net7", "ust19", "ust7", "zahllast")] == [
+            core.money(v) for v in ("200.06", "200.12", "38.02", "14.00", "52.02")]

@@ -55,6 +55,22 @@ so one customer cannot claim another customer's receipt.
 Check the original bookings before retrying. Repeated invoice numbers are skipped.
 A reference outside these forms requires manual reconciliation before import.
 
+Domestic output VAT in periodic and annual reports is rounded to cents on each
+invoice's net subtotal per rate before summing. Direct receipts retain their own
+rounding. Regenerating even a closed period can therefore change reported VAT
+and the balance due. Two invoices of EUR 100.03 net at 19% now yield EUR 38.02
+instead of EUR 38.01. Adding EUR 100.06 at 7% to each invoice changes the 7%
+component from EUR 14.01 to EUR 14.00, offsetting that increase. These are
+examples, not a bound on the difference. Reports do not rewrite stored invoices,
+payments or period locks. Historical mixed-rate invoices whose stored VAT was
+rounded across rates can still differ from the sum of the reported components.
+
+Automatic bank matching considers unlinked invoices with a missing or empty payment
+date. Among equal gross amounts it prefers the closest issue date. It rechecks both
+the receipt and the invoice under a SQLite write lock before linking them. An unrelated
+receipt cannot move a paid invoice into another reporting period, even when the original
+payment has no linked transaction.
+
 ## Storage and compatibility
 
 A source run defaults to the checkout for data unless `BB_HOME` is set. Local profiles have
@@ -68,6 +84,15 @@ Invoice creation checks the normalized PDF filename and inserts the invoice unde
 SQLite write lock. This protects attachments across concurrent imports and both CSV
 formats. A number or ID lookup in the CLI or assistant must identify a single invoice.
 An exact invoice number lookup uses the original number, including numeric SumUp numbers.
+
+[The e-invoice reader](../einvoice.py) uses pypdf to extract the embedded CII attachment,
+including the XRechnung profile (`xrechnung.xml`). It parses XML with defusedxml and
+rejects DTDs and external resources. Preview and
+confirmation each read the uploaded bytes. The browser resubmits the same file with its
+preview digest. The ledger checks the amounts, invoice number and period again, stores the
+issuer in the invoice notes and references the original through the existing relative
+attachment path. Period closure and the final check before insertion take the same SQLite
+write lock. The import removes the new file if insertion fails. XML is download-only.
 
 See [feature status](feature-status.md), [operations](operations/README.md) and
 [pytest conventions](../features/README.md).

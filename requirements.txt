@@ -6,3 +6,4 @@ pypdf>=6.0               # Text aus hochgeladenen Belegen ziehen
 # In mcp 2.0 ist mcp.server.fastmcp verschwunden – bis mcp_server.py darauf
 # umgestellt ist, bleibt es bei der 1.x-Reihe.
 mcp>=1.28,<2             # MCP-Server für Claude Code / Codex / Cursor
+defusedxml>=0.7.1
