@@ -27,7 +27,11 @@ On the first sign-in, complete the setup for that tenant's bookkeeping.
 
 Start with the provisioned stack above, all three existing containers, and a current backup. On the Docker host, use `docker compose ls` to identify the existing project. Confirm the absolute secrets directory used by its gateway and tenants. Keep these values across releases.
 
-In GitHub **Settings → Environments**, create `production` and restrict deployment branches to `main`. For unattended deployment, configure the environment without a required reviewer. Give a dedicated SSH account on the existing host access to the stack's Docker daemon. Docker daemon access is host-administrative access. Install the public key for that account and verify the server's SSH host key fingerprint through the operator console.
+In GitHub **Settings → Environments**, restrict `production` to the `main` branch. Set
+`itskeKs` as the sole required reviewer, allow self-review and disable administrator
+bypass of protection rules.
+
+Give a dedicated SSH account on the existing host access to the stack's Docker daemon. Docker daemon access is host-administrative access. Install the public key for that account and verify the server's SSH host key fingerprint through the operator console.
 
 | Production environment setting | Value |
 | --- | --- |
@@ -37,7 +41,13 @@ In GitHub **Settings → Environments**, create `production` and restrict deploy
 | Variable `KLAR_SECRETS_DIR` | Absolute path on the Docker host to the existing secrets directory. |
 | Variable `COMPOSE_PROJECT_NAME` | Existing Compose project name, if it differs from `klarbuchhaltung`. |
 
-Merge a pull request into `main`. Each time **Tests** or **Project Kit checks** finishes successfully for a push to `main`, **Actions → Deploy hosted ledger** checks the current merge SHA and the results of both workflows. If the other workflow is still running, its completion checks again. Deployments run one at a time. The runner builds the selected checkout on the host and checks eligibility again before updating the gateway and both tenants. It compares their existing mounts before replacing containers. The run summary reports the deployed SHA after the three running image IDs match, both tenants answer and the public HTTPS login form loads.
+Merge a pull request into `main`. Each time **Tests** or **Project Kit checks** finishes successfully for a push to `main`, **Actions → Deploy hosted ledger** checks the current merge SHA and the results of both workflows. If the other workflow is still running, its completion checks again.
+
+Once both workflows pass, the deploy job waits for `itskeKs` to approve the
+`production` environment in GitHub Actions. Check the SHA in the run name against the
+current `main` before approving. The job checks eligibility again after approval.
+
+Deployments run one at a time. The runner builds the selected checkout on the host and checks eligibility again before updating the gateway and both tenants. It compares their existing mounts before replacing containers. The run summary reports the deployed SHA after the three running image IDs match, both tenants answer and the public HTTPS login form loads.
 
 For the first live check, compare the SHA in the run summary with the merge commit. Open `https://buha.fogu.app/login` in a signed-out browser and confirm the username and password form loads.
 
