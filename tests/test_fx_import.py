@@ -176,3 +176,17 @@ def test_sumup_pdf_uses_exported_terms(conn, cfg, sumup_csv):
     invoice = core.get_invoice_by_number(conn, "TEST-001")
     pdf = PdfReader(core.abs_pfad(invoice["pdf_path"]))
     assert "Payment within 30 days" in pdf.pages[0].extract_text()
+
+
+@pytest.mark.pdf
+@pytest.mark.parametrize("existing, incoming", [("TEST-001", "test-001"), ("Ä-001", "A\u0308-001")])
+def test_sumup_preserves_existing_pdf(conn, cfg, sumup_csv, existing, incoming):
+    header, first, second = sumup_csv.splitlines()
+    core.import_invoices_csv(conn, cfg, header + "\n" + first.replace("TEST-001", existing))
+    invoice = core.get_invoice_by_number(conn, existing)
+    path = core.abs_pfad(invoice["pdf_path"])
+    original = path.read_bytes()
+    result = core.import_invoices_csv(conn, cfg, header + "\n" + second.replace("TEST-002", incoming))
+    assert path.read_bytes() == original
+    assert not result["created"] and "Rechnungsnummer" in result["errors"][0]
+    assert len(core.list_invoices(conn)) == 1

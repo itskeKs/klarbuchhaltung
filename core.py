@@ -10,6 +10,7 @@ import os
 import re
 import sqlite3
 import tomllib
+import unicodedata
 from collections import Counter, defaultdict, namedtuple
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
@@ -4951,6 +4952,11 @@ _SUMUP_PAYMENT = "Zahlungen (methode, betrag, datum, hinweise)"
 
 
 def _import_sumup(conn, cfg, reader, render):
+    # PDF names must remain distinct on case-insensitive, normalizing filesystems.
+    def pdf_key(number):
+        return unicodedata.normalize("NFD", number).casefold()
+
+    reserved = {pdf_key(row[0]) for row in conn.execute("SELECT number FROM invoices")}
     result = {"created": [], "skipped": [], "errors": []}
     for row in reader:
         fields = {key: (value or "").strip() for key, value in row.items() if key}
@@ -4963,6 +4969,8 @@ def _import_sumup(conn, cfg, reader, render):
             if get_invoice_by_number(conn, number):
                 result["skipped"].append(f"Rechnungsnummer {number} existiert bereits.")
                 continue
+            if pdf_key(number) in reserved:
+                raise ValueError("Rechnungsnummer prüfen. Der PDF-Dateiname ist bereits vergeben.")
             if fields.get("Währung") != "EUR" or fields.get("Land") != "DE" or fields.get("Zone") != "Inland":
                 raise ValueError("Nur Rechnungen aus dem Inland (DE) in EUR werden unterstützt.")
             for key in ("Datum", "Fälligkeitsdatum", "Kunde", "Beschreibung"):
@@ -5004,6 +5012,7 @@ def _import_sumup(conn, cfg, reader, render):
             create_invoice(conn, cfg, customer=customer, kind="domestic", issue_date=issue,
                            service_from=issue, service_to=None, items=[item], number=number,
                            paid_date=paid, imported_due_date=due, render=render)
+            reserved.add(pdf_key(number))
             result["created"].append(number)
         except ValueError as exc:
             result["errors"].append(f"{number or f'Zeile {reader.line_num}'}: {exc}")
