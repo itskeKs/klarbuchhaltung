@@ -208,10 +208,11 @@ ASSIGNMENT_PROBE = """<iframe src="/zahlungen" width="360" height="740"></iframe
 
 
 @pytest.mark.parametrize("gross, number, account, rate, net, vat", [
+    (119, "4530", "4530 - Laufende Kfz-Betriebskosten", 0, 119, 0),
     (60, "4530", "4530 - Laufende Kfz-Betriebskosten", 0, 60, 0),
     (120, "4595", "4595 - Fremdfahrzeugkosten (Mietwagen)", 0, 120, 0),
     (119, "4530", "4530 - Laufende Kfz-Betriebskosten", 19, 100, 19),
-], ids=["austrian-fuel", "austrian-car-rental", "domestic-fuel"])
+], ids=["zero-override", "austrian-fuel", "austrian-car-rental", "domestic-fuel"])
 def test_hosted_vehicle_expense_uses_selected_vat_on_save_and_reopen(
     sandbox, monkeypatch, conn, gross, number, account, rate, net, vat,
 ):
@@ -243,26 +244,25 @@ def test_hosted_vehicle_expense_uses_selected_vat_on_save_and_reopen(
           if (!option) { report('missing vehicle preset'); return; }
           const selected = option.dataset.full;
           option.click();
-          const initialRate = doc.querySelector('#ef-vat').value;
-          let error;
-          frame.contentWindow.klarAlert = msg => { error = msg; };
-          const form = doc.querySelector('#edit-form');
-          const blocked = !form.dispatchEvent(new Event('submit', {cancelable:true}));
-          doc.querySelector('#ef-tax [data-k="domestic"][data-v="%d"]').click();
+          const initialRate = doc.querySelector('#ef-tax [aria-pressed="true"]')?.textContent;
+          if (%d === 0) doc.querySelector('#ef-tax [data-k="domestic"][data-v="0"]').click();
+          doc.querySelector('#ef-skr-trigger').click();
+          [...doc.querySelectorAll('#ef-skr-list .bs-opt')].find(o => o.dataset.full === selected).click();
+          const reselected = doc.querySelector('#ef-vat').value;
           afterAssignment(() => {
             const reopened = frame.contentDocument;
             reopened.querySelector('.skrbox[data-kind="expense"]').click();
             report(selected, reopened.querySelector('#ef-category').value,
-                   reopened.querySelector('#ef-vat').value, initialRate, blocked, error, custom,
+                   reopened.querySelector('#ef-vat').value, initialRate, reselected, custom,
                    splitOption.value, splitOption.textContent);
           });
           doc.querySelector('#edit-form button[type=submit]').click();
         };
     </script>""" % (json.dumps(number), rate)
-    selected, reopened, reopened_rate, initial, blocked, error, *custom_labels = hosted_layout_probe(
+    selected, reopened, reopened_rate, initial, reselected, *custom_labels = hosted_layout_probe(
         sandbox, monkeypatch, probe)
     assert (selected, reopened, reopened_rate) == (account, account, str(rate))
-    assert (initial, blocked, error) == ("", True, "Bitte Steuer wählen.")
+    assert (initial, reselected) == ("19% VSt.", str(rate))
     assert [unescape(label) for label in custom_labels] == [custom_account] * 3
 
     payment = core.get_transaction(conn, payment_id)
@@ -278,7 +278,7 @@ def test_hosted_vehicle_expense_uses_selected_vat_on_save_and_reopen(
 
 
 @pytest.mark.parametrize("learned_rate, account_available", [(19, True), (0, True), (16, True), (19, False)])
-def test_hosted_open_payment_requires_own_vat_choice_even_with_matching_rule(
+def test_hosted_open_payment_suggests_account_rate_with_matching_rule(
     sandbox, monkeypatch, conn, learned_rate, account_available,
 ):
     from decimal import Decimal
@@ -301,11 +301,12 @@ def test_hosted_open_payment_requires_own_vat_choice_even_with_matching_rule(
           const assign = detail.closest('.tx-item').querySelector('.skr-assign');
           const attempts = [assign, detail].map(trigger => {
             trigger.click();
-            let error;
-            frame.contentWindow.klarAlert = msg => { error = msg; };
-            const blocked = !form.dispatchEvent(new Event('submit', {cancelable:true}));
             const rate = doc.querySelector('#ef-vat').value;
             const selected = doc.querySelector('#ef-tax [aria-pressed="true"]')?.textContent ?? null;
+            let error;
+            frame.contentWindow.klarAlert = msg => { error = msg; };
+            doc.querySelector('#ef-vat').value = '';
+            const blocked = !form.dispatchEvent(new Event('submit', {cancelable:true}));
             return [doc.querySelector('#ef-category').value, rate, selected, blocked, error,
                     doc.querySelector('#ef-private').value];
           });
@@ -327,7 +328,7 @@ def test_hosted_open_payment_requires_own_vat_choice_even_with_matching_rule(
           form.querySelector('button[type=submit]').click();
         };
     </script>""" % (payment_id, learned_rate, json.dumps(account_available))
-    expected = ([account, "", None, True, "Bitte Steuer wählen."] if account_available
+    expected = ([account, "19", "19% VSt.", True, "Bitte Steuer wählen."] if account_available
                 else ["", "", None, True, "Bitte ein SKR-Konto wählen."])
     assert hosted_layout_probe(sandbox, monkeypatch, probe) == [
         [expected + ["0"], expected + ["40"]],
@@ -343,7 +344,7 @@ def test_hosted_open_payment_requires_own_vat_choice_even_with_matching_rule(
 
 
 @pytest.mark.parametrize("booked", [True, False], ids=["booked-expense", "open-payment"])
-def test_hosted_payment_account_change_requires_fresh_vat(sandbox, monkeypatch, conn, booked):
+def test_hosted_payment_account_change_suggests_domestic_vat(sandbox, monkeypatch, conn, booked):
     import core
 
     today = date.today()
@@ -353,7 +354,7 @@ def test_hosted_payment_account_change_requires_fresh_vat(sandbox, monkeypatch, 
     core.add_custom_account(deposit_account)
     tid = core.create_manual_transaction(conn, day, "Fixture payment", -119)
     if booked:
-        core.create_expense_from_tx(conn, tid, initial_account, 19)
+        core.create_expense_from_tx(conn, tid, initial_account, 19, vat_kind="rc_eu")
 
     probe = ASSIGNMENT_PROBE + """
         frame.onload = () => {
@@ -371,21 +372,16 @@ def test_hosted_payment_account_change_requires_fresh_vat(sandbox, monkeypatch, 
           const same = state();
           chooseAccount(%s);
           const different = state();
-          let error;
-          frame.contentWindow.klarAlert = msg => { error = msg; };
           const form = doc.querySelector('#edit-form');
-          const blocked = !form.dispatchEvent(new Event('submit', {cancelable:true}));
-          doc.querySelector('#ef-tax [data-v="0"]').click();
-          const saved = () => report(initial, same, different, blocked, error);
+          const saved = () => report(initial, same, different);
           if (%s) frame.onload = saved;
           else afterAssignment(saved);
           form.querySelector('button[type=submit]').click();
         };
     </script>""" % (json.dumps('.skrbox[data-kind="expense"]' if booked else '.skr-assign'),
                      json.dumps(booked), json.dumps(initial_account), json.dumps(deposit_account), json.dumps(booked))
-    kind = "domestic" if booked else "rc_eu"
     assert hosted_layout_probe(sandbox, monkeypatch, probe) == [
-        ["19", kind, kind], ["19", kind, kind], ["", "", None], True, "Bitte Steuer wählen.",
+        ["19", "rc_eu", "rc_eu"], ["19", "rc_eu", "rc_eu"], ["0", "domestic", "domestic"],
     ]
     expense, = core.list_expenses(conn)
     assert (expense["category"], expense["gross"], expense["vat_rate"], expense["vat"]) == (deposit_account, 119, 0, 0)
@@ -430,7 +426,6 @@ def test_hosted_rent_preserves_selected_account_and_vat(sandbox, monkeypatch, co
           const option = options.find(o => o.dataset.full === %s);
           if (!option) { report('missing expected account', options.map(o => o.dataset.full)); return; }
           option.click();
-          doc.querySelector('#ef-tax [data-k="domestic"][data-v="%d"]').click();
           afterAssignment(() => {
             const reopened = frame.contentDocument;
             reopened.querySelector('.skrbox[data-kind="expense"]').click();
@@ -438,7 +433,7 @@ def test_hosted_rent_preserves_selected_account_and_vat(sandbox, monkeypatch, co
           });
           doc.querySelector('#edit-form button[type=submit]').click();
         };
-    </script>""" % (json.dumps(account), rate)
+    </script>""" % json.dumps(account)
     assert hosted_layout_probe(sandbox, monkeypatch, probe) == [account, str(rate)]
 
     expense, = core.list_expenses(conn)
@@ -455,7 +450,7 @@ def test_hosted_rent_preserves_selected_account_and_vat(sandbox, monkeypatch, co
 @pytest.mark.parametrize("learned_rate, rate_label, account_available", [
     (0, "ohne USt./VSt.", False), (16, "16% VSt.", True),
 ])
-def test_hosted_receipt_keeps_learned_category_but_requires_vat_choice(
+def test_hosted_receipt_suggests_vat_for_available_accounts(
     sandbox, monkeypatch, conn, learned_rate, rate_label, account_available,
 ):
     import core
@@ -495,22 +490,25 @@ def test_hosted_receipt_keeps_learned_category_but_requires_vat_choice(
           const rateTrigger = rate.parentElement.querySelector('.kls-trigger');
           const prefilled = [select.value, label(), rate.value, rateTrigger.textContent];
           const report = (...values) => document.querySelector('pre').textContent = JSON.stringify(values);
-          if (rate.value !== '') { report(prefilled); return; }
+          if (rate.value !== %s) { report(prefilled); return; }
           trigger.click();
           const listed = Boolean(option());
           if (option()) { option().click(); trigger.click(); }
           doc.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight'}));
           const other = [doc.querySelector('#dm-name').textContent, select.value, label(), rate.value];
-          if (rate.value === '') doc.querySelector('#dm-book').click();
+          rate.value = '';
+          doc.querySelector('#dm-book').click();
           const missingVat = doc.querySelector('#dm-error').textContent;
           if (!trigger.classList.contains('open')) trigger.click();
           const leaked = Boolean(option()) || [...select.options].some(o => o.value === legacy);
           doc.querySelector('#dm-prev').click();
+          rate.value = '';
           doc.querySelector('#dm-book').click();
           const blocked = [row.dataset.status, doc.querySelector('#dm-error').textContent];
           doc.querySelector('#dm-split-btn').click();
           const splitFields = [...doc.querySelectorAll('.dm-split-row')]
             .map(line => [line.querySelector('.sl-cat').value, line.querySelector('.sl-vat').value]);
+          doc.querySelector('.dm-split-row .sl-vat').value = '';
           doc.querySelector('#dm-book').click();
           const splitBlocked = [row.dataset.status, doc.querySelector('#dm-error').textContent];
           doc.querySelector('#dm-split-btn').click();
@@ -520,6 +518,7 @@ def test_hosted_receipt_keeps_learned_category_but_requires_vat_choice(
               .find(o => o.querySelector('span').textContent === '4930 - Bürobedarf');
             selectedAccount.click();
           }
+          rate.value = '';
           doc.querySelector('#dm-book').click();
           const rateBlocked = [row.dataset.status, doc.querySelector('#dm-error').textContent];
           rateTrigger.click();
@@ -535,15 +534,17 @@ def test_hosted_receipt_keeps_learned_category_but_requires_vat_choice(
           observer.observe(row, {attributes:true, attributeFilter:['data-status']});
           doc.querySelector('#dm-book').click();
         };
-    </script>""" % json.dumps(rate_label)
+    </script>""" % (json.dumps("0" if account_available else ""), json.dumps(rate_label))
     initial_category = legacy if account_available else ""
     initial_label = legacy if account_available else "Konto wählen"
     initial_error = "Bitte Steuer wählen." if account_available else "Bitte ein SKR-Konto wählen."
     assert hosted_layout_probe(sandbox, monkeypatch, probe) == [
-        [initial_category, initial_label, "", "Steuer wählen"], account_available,
-        ["other.txt", "4920 - Telefon", "4920 - Telefon", ""], account_available,
+        [initial_category, initial_label, "0" if account_available else "",
+         "ohne USt./VSt." if account_available else "Steuer wählen"], account_available,
+        ["other.txt", "4920 - Telefon", "4920 - Telefon", "19"], account_available,
         "Bitte Steuer wählen.", ["to_review", initial_error],
-        [[initial_category, ""], ["4920 - Telefon" if account_available else "", ""]],
+        [[initial_category, "0" if account_available else ""],
+         ["4920 - Telefon", "19"] if account_available else ["", ""]],
         ["to_review", initial_error],
         ["to_review", "Bitte Steuer wählen."],
     ]

@@ -436,6 +436,17 @@ def expense_accounts(cfg) -> list:
     return out
 
 
+def expense_vat_suggestions(cfg, accounts) -> dict[str, int]:
+    """Suggest editable rates for the active catalog, matching full preset labels."""
+    if cfg.get("tax", {}).get("small_business"):
+        return dict.fromkeys(accounts, 0)
+    return {
+        account: (7 if account.startswith("4940 - ") else 19)
+        if account in DEFAULT_EXPENSE_ACCOUNTS else 0
+        for account in accounts
+    }
+
+
 # ── App-Einstellungen (lokal): LLM-Zugang, frei wählbarer Anbieter ────────
 SETTINGS_PATH = DATA_DIR / "settings.json"
 

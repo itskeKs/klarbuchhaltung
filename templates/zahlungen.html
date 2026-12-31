@@ -390,6 +390,7 @@
 
 {% endblock %}
 {% block scripts %}
+{% include "_expense_vat.html" %}
 <style>
   #ef-expense-fields[hidden], #ef-direct-income[hidden], #ef-reopen[hidden] { display:none !important; }
   #ef-skr-no:empty { display:none; }
@@ -476,7 +477,7 @@
   }
   function bsPickSkr(el){
     const category = document.getElementById('ef-category');
-    if(category.value !== el.dataset.full) bsSetTax('', '', null);
+    if(category.value !== el.dataset.full) bsSuggestTax(el.dataset.full);
     category.value=el.dataset.full;
     document.getElementById('ef-skr-no').textContent=el.dataset.no; document.getElementById('ef-skr-name').textContent=el.dataset.name;
     document.getElementById('ef-skr-panel').hidden=true;
@@ -502,6 +503,11 @@
     saved.dataset.k = kind;
     saved.textContent = kind === 'domestic' ? `${rate}% VSt.` : `${choices[0].textContent} · ${rate}%`;
     return saved;
+  }
+  function bsSuggestTax(account){
+    const rate = expenseVat(account);
+    const pill = document.querySelector(`#ef-tax [data-k="domestic"][data-v="${rate}"]`);
+    bsSetTax(rate, rate ? 'domestic' : '', pill);
   }
   function bsSetTax(rate, kind, pill){
     bsMarkTax(pill);
@@ -599,7 +605,7 @@
     bsPickInv('', 'Rechnung wählen…');
     document.querySelectorAll('.bs-seg').forEach(b=>b.classList.toggle('on', b.dataset.a===bsSeg));
     updateBookingFields();
-    const replaceAccount = !editingExpense && d.action === 'expense' && needsExpenseAccount(d.cat);
+    const replaceAccount = !editingExpense && d.action === 'expense' && !SPLIT_ACCOUNTS.includes(d.cat);
     const full = replaceAccount ? '' : (d.cat || SPLIT_ACCOUNTS[0] || '');
     const i=full.indexOf(' - ');
     document.getElementById('ef-category').value=full;
@@ -608,8 +614,8 @@
     const savedRate = d.action === 'expense' ? (d.vat || '') : '';
     const savedKind = d.vatkind || 'domestic';
     const savedChoice = bsSavedTaxChoice(savedRate, savedKind);
-    const vat = editingExpense ? savedRate : '';
-    bsSetTax(vat, vat ? savedKind : '', vat ? savedChoice : null);
+    if (editingExpense) bsSetTax(savedRate, savedKind, savedChoice);
+    else bsSuggestTax(full);
     document.getElementById('ef-private').value=d.private||'0';
     document.getElementById('ef-skr-panel').hidden=true; document.getElementById('ef-inv-panel').hidden=true;
     document.getElementById('ef-skr-trigger').setAttribute('aria-expanded', 'false');
@@ -628,7 +634,7 @@
     if(document.getElementById('split-form').dataset.needsAccount === 'true') accounts.unshift(new Option('Konto wählen', ''));
     const account = d.querySelector('[name=split_category]');
     account.replaceChildren(...accounts);
-    klarClearVatAfterAccountChange(account, d.querySelector('[name=split_vat]'));
+    bindExpenseVat(account, d.querySelector('[name=split_vat]'));
     document.getElementById('split-rows').appendChild(d);
     if(window.klarEnhanceSelects) klarEnhanceSelects(d);
   }

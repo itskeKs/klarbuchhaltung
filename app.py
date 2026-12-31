@@ -101,18 +101,17 @@ def inject_globals():
         open_tx = 0
     s = core.load_settings()
     try:
-        accounts = core.expense_accounts(core.load_config())
+        cfg = core.load_config()
     except Exception:
-        accounts = core.expense_accounts({})
-    try:
-        biz = core.load_config().get("business", {})
-    except Exception:
-        biz = {}
+        cfg = {}
+    accounts = core.expense_accounts(cfg)
+    biz = cfg.get("business", {})
     # Absenderzeile: Ort aus der letzten Adresszeile vor dem Land, sonst leer
     adr = [a.strip() for a in (biz.get("address_lines") or []) if a.strip()]
     profil = core.active_profile()
     return {"today": date.today().isoformat(), "current_year": date.today().year,
             "nav_open_tx": open_tx, "expense_accounts": accounts,
+            "expense_vat_suggestions": core.expense_vat_suggestions(cfg, accounts),
             "home_currency": core.home_currency(), "fx_currencies": core.FX_CURRENCIES,
             "accent": s.get("accent", "green"), "density": s.get("density", "airy"),
             "biz_name": biz.get("owner") or biz.get("name") or "",

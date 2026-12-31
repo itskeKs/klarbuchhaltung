@@ -307,6 +307,89 @@ def test_touch_populated_recurring_schedule(phone):
     phone.wait("document.querySelector('.card')?.innerText.includes('Noch keine Zeitpläne')")
 
 
+def test_touch_fuel_vat_suggestions_and_filter(phone, conn, cfg):
+    config = core.CONFIG_PATH.read_text(encoding="utf-8").split("[bookkeeping]", 1)[0]
+    core.CONFIG_PATH.write_text(config, encoding="utf-8")
+    first = core.create_manual_transaction(conn, DAY, "Fuel without VAT", -119)
+    second = core.create_manual_transaction(conn, DAY, "Domestic fuel", -119)
+    phone.open("/zahlungen?p=2026-Q1")
+    phone.tap('[data-filter="uncat"]')
+
+    def choose_account(number):
+        phone.tap("#ef-skr-trigger")
+        phone.fill("#ef-skr-q", number)
+        phone.tap(f'#ef-skr-list [data-no="{number}"]')
+        assert phone.text("#ef-skr-no") == number
+
+    def assign(tid):
+        phone.tap(f'.skr-assign[data-tid="{tid}"]')
+        choose_account("4530")
+        assert phone.text('#ef-tax [aria-pressed="true"]') == "19% VSt."
+
+    def save():
+        phone.tap('#edit-form button[type="submit"]')
+        phone.wait("document.querySelector('#edit-modal').hidden")
+        assert phone.text(".chip--active") == "Nicht zugeordnet"
+
+    assign(first)
+    phone.tap('#ef-tax [data-v="0"]')
+    choose_account("4530")
+    assert phone.text('#ef-tax [aria-pressed="true"]') == "ohne USt."
+    save()
+    assert "Fuel without VAT" not in phone.text("#tx-list")
+    assert "Domestic fuel" in phone.text("#tx-list")
+    assign(second)
+    save()
+    phone.tap('[data-filter="all"]')
+    expense_id = core.get_transaction(conn, first)["expense_id"]
+    phone.tap(f'.skrbox[data-kind="expense"][data-eid="{expense_id}"]')
+    assert phone.text('#ef-tax [aria-pressed="true"]') == "ohne USt."
+    choose_account("4940")
+    assert phone.text('#ef-tax [aria-pressed="true"]') == "7% VSt."
+
+    expenses = core.list_expenses(conn)
+    assert sorted((e["net"], e["vat"]) for e in expenses) == [(100, 19), (119, 0)]
+    lo, hi, _ = core.period_bounds(2026, "quarter", 1)
+    assert core.euer(conn, cfg, lo, hi)["by_cat"] == [("4530 - Laufende Kfz-Betriebskosten", 219)]
+    assert core.vat_data(conn, cfg, 2026, 1)["vorsteuer"] == 19
+
+
+def test_touch_small_business_expense_suggestions(phone, conn):
+    config = core.CONFIG_PATH.read_text(encoding="utf-8").replace("small_business = false", "small_business = true")
+    core.CONFIG_PATH.write_text(config, encoding="utf-8")
+    core.create_manual_transaction(conn, DAY, "Fuel", -119)
+    core.add_document(conn, b"%PDF-1.4\n", "Receipt.pdf", amount=119, doc_date=DAY, status="to_review")
+    phone.open(f"/zahlungen?p={YEAR}")
+    phone.tap(".skr-assign")
+    assert phone.text('#ef-tax [aria-pressed="true"]') == "ohne USt."
+    phone.tap('#ef-tax [data-k="domestic"][data-v="19"]')
+    assert phone.text('#ef-tax [aria-pressed="true"]') == "19% VSt."
+    phone.open("/files")
+    phone.tap(".doc-row button")
+    assert phone.text("#dm-single .kls:has([name=vat_rate]) .kls-label") == "ohne USt./VSt."
+    phone.tap("#dm-split-btn")
+    assert phone.text(".dm-split-row:last-child .kls:has(.sl-vat) .kls-label") == "ohne USt./VSt."
+
+
+def test_touch_same_vendor_receipts_keep_explicit_zero(phone, conn, cfg):
+    for name in ("first.pdf", "second.pdf"):
+        core.add_document(conn, b"%PDF-1.4\n", name, vendor="Fixture",
+                          amount=119, doc_date=DAY, status="to_review")
+    phone.open("/files")
+    phone.tap(".doc-row button")
+    rate = "#dm-single .kls:has([name=vat_rate])"
+    phone.tap(f"{rate} .kls-trigger")
+    phone.tap(".kls-panel:not([hidden]) .kls-opt:nth-child(4)")
+    phone.tap("#dm-book")
+    phone.wait("document.querySelector('.doc-row').dataset.status === 'matched'")
+    assert phone.text(f"{rate} .kls-label") == "ohne USt./VSt."
+    assert phone.evaluate("document.querySelector('#dm-single [name=category]').value") == "4920 - Telefon"
+    phone.tap("#dm-book")
+    phone.wait("document.querySelectorAll('.doc-row[data-status=matched]').length === 2")
+    assert [e["vat_rate"] for e in core.list_expenses(conn)] == [0, 0]
+    assert core.vat_data(conn, cfg, 2026, 1)["vorsteuer"] == 0
+
+
 def test_touch_split_imported_debit(phone, conn):
     imported = core.import_bank_csv(conn, (
         "Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance\n"
@@ -325,14 +408,14 @@ def test_touch_split_imported_debit(phone, conn):
     assert "119,00" in phone.text("#split-sum")
     for row, option, rate in [("first-child", 2, "19%"), ("last-child", 4, "0%")]:
         selector = f".split-row:{row} .kls:has([name=split_vat])"
-        assert phone.text(f"{selector} .kls-label") == "Steuer wählen"
+        assert phone.text(f"{selector} .kls-label") == "19%"
         phone.tap(f"{selector} .kls-trigger")
         phone.tap(f".kls-panel:not([hidden]) .kls-opt:nth-child({option})")
         assert phone.text(f"{selector} .kls-label") == rate
     phone.tap(".split-row:first-child .kls:has([name=split_category]) .kls-trigger")
     phone.tap(".kls-panel:not([hidden]) .kls-opt:nth-child(2)")
     first_rate = ".split-row:first-child .kls:has([name=split_vat])"
-    assert phone.text(f"{first_rate} .kls-label") == "Steuer wählen"
+    assert phone.text(f"{first_rate} .kls-label") == "19%"
     phone.tap(f"{first_rate} .kls-trigger")
     phone.tap(".kls-panel:not([hidden]) .kls-opt:nth-child(2)")
     phone.tap("#split-form button[type='submit']")
@@ -340,7 +423,7 @@ def test_touch_split_imported_debit(phone, conn):
     assert sorted((item["gross"], item["vat_rate"]) for item in core.list_expenses(conn)) == [(19, 0), (100, 19)]
 
 
-def test_touch_receipt_account_change_requires_fresh_vat(phone, conn):
+def test_touch_receipt_account_change_preserves_manual_rate_only_on_same_account(phone, conn):
     did = core.add_document(conn, b"%PDF-1.4\n", "Büromaterial.pdf", vendor="Fixture",
                             amount=119, doc_date=DAY, status="to_review")
     phone.open("/files")
@@ -348,16 +431,15 @@ def test_touch_receipt_account_change_requires_fresh_vat(phone, conn):
     rate = "#dm-single .kls:has([name=vat_rate])"
     account = "#dm-single .kls:has([name=category])"
     panel = ".kls-panel:not([hidden])"
+    assert phone.text(f"{rate} .kls-label") == "19% VSt."
     phone.tap(f"{rate} .kls-trigger")
-    phone.tap(f"{panel} .kls-opt:nth-child(2)")
+    phone.tap(f"{panel} .kls-opt:nth-child(4)")
     phone.tap(f"{account} .kls-trigger")
     phone.tap(f"{panel} .kls-opt:nth-child(2)")
-    assert phone.text(f"{rate} .kls-label") == "19% VSt."
+    assert phone.text(f"{rate} .kls-label") == "ohne USt./VSt."
     phone.tap(f"{account} .kls-trigger")
     phone.tap(f"{panel} .kls-opt:nth-child(3)")
-    assert phone.text(f"{rate} .kls-label") == "Steuer wählen"
-    phone.tap("#dm-book")
-    assert phone.text("#dm-error") == "Bitte Steuer wählen."
+    assert phone.text(f"{rate} .kls-label") == "19% VSt."
     phone.tap(f"{rate} .kls-trigger")
     phone.tap(f"{panel} .kls-opt:nth-child(4)")
     phone.tap('#dm-book')
@@ -374,15 +456,13 @@ def test_touch_split_unbooked_receipt(phone, conn):
     phone.tap("#dm-split-btn")
     phone.fits(".dm-split-row > *", "#dm-split")
     tax_labels = ".dm-split-row .kls:has(.sl-vat) .kls-label"
-    assert phone.text(".dm-split-row:last-child .kls:has(.sl-vat) .kls-label") == "Steuer wählen"
+    assert phone.text(".dm-split-row:last-child .kls:has(.sl-vat) .kls-label") == "19% VSt."
     phone.fits(tax_labels, "#dm-split")
     phone.tap(".dm-split-row:last-child button")
     phone.tap("#dm-addline")
     phone.fill(".dm-split-row:first-child .sl-amt", "100")
     phone.fill(".dm-split-row:last-child .sl-amt", "19")
     vat_options = ".kls-panel:not([hidden])"
-    phone.tap("#dm-book")
-    assert phone.text("#dm-error") == "Bitte Steuer wählen."
     for row, option in [("first-child", 4), ("last-child", 3)]:
         phone.tap(f".dm-split-row:{row} .kls:has(.sl-vat) .kls-trigger")
         phone.fits(vat_options, ".kl-shell")
@@ -390,7 +470,7 @@ def test_touch_split_unbooked_receipt(phone, conn):
     phone.tap(".dm-split-row:last-child .kls:has(.sl-cat) .kls-trigger")
     phone.tap(f"{vat_options} .kls-opt:nth-child(3)")
     last_rate = ".dm-split-row:last-child .kls:has(.sl-vat)"
-    assert phone.text(f"{last_rate} .kls-label") == "Steuer wählen"
+    assert phone.text(f"{last_rate} .kls-label") == "19% VSt."
     phone.tap(f"{last_rate} .kls-trigger")
     phone.tap(f"{vat_options} .kls-opt:nth-child(3)")
     assert phone.evaluate("document.querySelector('.dm-split-row:last-child .sl-vat').value") == "7"

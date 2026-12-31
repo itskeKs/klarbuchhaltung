@@ -173,3 +173,22 @@ def test_edited_expense_catalog_keeps_order_and_profile_accounts(sandbox):
     categories, picker = (context for _, context in rendered)
     assert categories["accounts"] == override
     assert picker["expense_accounts"] == [*override, own_account]
+
+
+@pytest.mark.parametrize("small_business", [False, True])
+def test_expense_vat_suggestions_cover_catalog_and_custom_accounts(sandbox, small_business):
+    cfg = {"tax": {"small_business": small_business}}
+    custom = "4210 - Gewerbemiete ohne USt. (eigenes Konto)"
+    core.add_custom_account(custom)
+    accounts = core.expense_accounts(cfg)
+    suggestions = core.expense_vat_suggestions(cfg, accounts)
+
+    assert set(suggestions) == set(accounts)
+    for account in accounts:
+        if small_business or account == custom:
+            expected = 0
+        elif account == "4940 - Fachliteratur":
+            expected = 7
+        else:
+            expected = 19
+        assert suggestions[account] == expected
