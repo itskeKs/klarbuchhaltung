@@ -57,8 +57,9 @@ SQLite write lock. This protects attachments across concurrent imports and both 
 formats. A number or ID lookup in the CLI or assistant must identify a single invoice.
 An exact invoice number lookup uses the original number, including numeric SumUp numbers.
 
-[The e-invoice reader](../einvoice.py) extracts the embedded CII attachment with pypdf
-and parses XML with defusedxml, rejecting DTDs and external resources. Preview and
+[The e-invoice reader](../einvoice.py) uses pypdf to extract the embedded CII attachment,
+including the XRechnung profile (`xrechnung.xml`). It parses XML with defusedxml and
+rejects DTDs and external resources. Preview and
 confirmation each read the uploaded bytes. The browser resubmits the same file with its
 preview digest. The ledger checks the amounts, invoice number and period again, stores the
 issuer in the invoice notes and references the original through the existing relative

@@ -256,7 +256,7 @@ def parse(raw):
         try:
             reader = PdfReader(io.BytesIO(raw))
             attachments = [entry.content for entry in reader.attachment_list
-                           if entry.name.lower() in ("factur-x.xml", "zugferd-invoice.xml", "zugferd.xml")]
+                           if entry.name.lower() in ("factur-x.xml", "zugferd-invoice.xml", "zugferd.xml", "xrechnung.xml")]
         except Exception as exc:
             raise ValueError("Die PDF-Datei ist nicht lesbar.") from exc
         if len(attachments) != 1:

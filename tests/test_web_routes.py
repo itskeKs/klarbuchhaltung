@@ -494,3 +494,28 @@ def test_einvoice_details_use_original_issuer(client, conn, einvoices):
         core.import_einvoice(conn, core.load_config(), raw)
     page = client.get("/invoices?dir=out&year=2026").get_data(as_text=True)
     assert page.count('data-issuer="Testfirma\nTestweg 1\n10115 Berlin\nDeutschland"') == 2
+
+
+def test_zugferd_xrechnung_attachment_with_sidecar(client, conn, einvoices):
+    import hashlib
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=400, height=600)
+    writer.add_attachment("gobl.json", b"{}")
+    writer.add_attachment("xrechnung.xml", einvoices[1])
+    stream = io.BytesIO()
+    writer.write(stream)
+    raw = stream.getvalue()
+
+    def upload(confirm=""):
+        return client.post("/import", data={"file": (io.BytesIO(raw), "example.pdf"), "confirm": confirm})
+
+    preview = upload()
+    assert preview.status_code == 200 and b"ZF-002" in preview.data
+    assert not core.list_invoices(conn)
+    assert upload(hashlib.sha256(raw).hexdigest()).status_code == 302
+    invoice, = core.list_invoices(conn)
+    assert invoice["gross"] == 238 and invoice["paid_date"] is None
+    assert client.get(f"/invoices/{invoice['id']}/pdf").data == raw
+    assert upload().status_code == 400
