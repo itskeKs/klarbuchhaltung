@@ -63,6 +63,7 @@ jobs:
     needs: [checks, approval]
     if: >-
       github.triggering_actor == github.repository_owner &&
+      github.event.workflow_run.triggering_actor.login == github.repository_owner &&
       !cancelled() &&
       needs.checks.result == 'success' &&
       needs.checks.outputs.state == 'ready' &&

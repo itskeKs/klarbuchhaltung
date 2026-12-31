@@ -63,7 +63,8 @@ Merge a pull request into `main`. Each time **Tests** or **Project Kit checks** 
 The repository owner must trigger both the upstream push workflow
 (`github.event.workflow_run.triggering_actor.login`) and the deployment run
 (`github.triggering_actor`). Both checks compare the login with `github.repository_owner`.
-This applies to retries and to both approval paths. Only the `deploy` job uses the
+The deploy job checks both identities on both approval paths, including retries.
+The release uses the verified push SHA directly. Branch names never select a release tag. Only the `deploy` job uses the
 `production` environment and reads its deployment secrets.
 
 The workflow requires the same SHA for the triggering push, workflow checkout and current

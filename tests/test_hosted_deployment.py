@@ -26,6 +26,7 @@ SECRET_ACCESS = re.compile(
     r"""\bsecrets\b(?:\s*(?:\.\s*(\w+)|\[\s*['"](\w+)['"]\s*\]))?""", re.IGNORECASE
 )
 OWNER_GUARD = "github.triggering_actor == github.repository_owner"
+UPSTREAM_GUARD = "github.event.workflow_run.triggering_actor.login == github.repository_owner"
 
 
 def _reads_deploy_secret(value):
@@ -66,22 +67,28 @@ def _requires_guard(condition, guard):
     return depth == 0 and any(" ".join(term.split()) == guard for term in terms)
 
 
-def _check_deploy_job(job):
+def _check_deploy_job(job, *, upstream=False):
     if job.get("secrets") != "inherit" and not _reads_deploy_secret(job):
         return
     environment = job.get("environment")
     if isinstance(environment, dict):
         environment = environment.get("name")
     assert environment == "production", "Deployment secrets require the production environment"
-    assert _requires_guard(job.get("if", ""), OWNER_GUARD), "Deployment secrets require the triggering owner"
+    condition = job.get("if", "")
+    assert _requires_guard(condition, OWNER_GUARD), "Deployment secrets require the triggering owner"
+    if upstream:
+        assert _requires_guard(condition, UPSTREAM_GUARD), "Upstream run must be triggered by the owner"
 
 
 def _check_workflow(workflow):
     if _reads_deploy_secret(workflow.get("env")):
         raise AssertionError("Deployment secrets must be scoped to a production job")
+    # PyYAML also parses an unquoted on key as the boolean True.
+    events = workflow.get("on", workflow.get(True, []))
+    upstream = "workflow_run" in events
     for name, job in workflow["jobs"].items():
         try:
-            _check_deploy_job(job)
+            _check_deploy_job(job, upstream=upstream)
         except AssertionError as error:
             raise AssertionError(f"job {name}: {error}") from None
 
@@ -99,10 +106,18 @@ def test_workflow_jobs_protect_deployment_secrets():
 def test_deployment_checks_require_owner_triggered_push_workflow():
     path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "deploy.yml"
     workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-    assert _requires_guard(
-        workflow["jobs"]["checks"]["if"],
-        "github.event.workflow_run.triggering_actor.login == github.repository_owner",
-    )
+    assert _requires_guard(workflow["jobs"]["checks"]["if"], UPSTREAM_GUARD)
+
+
+@pytest.mark.parametrize("events", ["workflow_run", ["workflow_run"], {"workflow_run": {}}])
+def test_upstream_reruns_need_their_own_owner_check(events):
+    job = {"environment": "production", "if": OWNER_GUARD,
+           "env": {"KEY": "${{ secrets.DEPLOY_SSH_KEY }}"}}
+    workflow = {"on": events, "jobs": {"deploy": job}}
+    with pytest.raises(AssertionError, match="Upstream run"):
+        _check_workflow(workflow)
+    job["if"] = f"{OWNER_GUARD} && {UPSTREAM_GUARD}"
+    _check_workflow(workflow)
 
 
 @pytest.mark.parametrize("environment,condition", [
