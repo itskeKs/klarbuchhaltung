@@ -49,6 +49,7 @@ Use direct German verbs and existing labels such as **Zahlungen**, **Rechnungen*
 **Berichte**. Keep action wording consistent across buttons, dialogs and feedback. Use the
 existing formatters and conventions for currency and localized dates. Preserve meaningful
 amount signs, the configured currency and the distinction between gross, net and VAT.
+The BWA always shows net income, expenses and profit, even in gross EÜR mode.
 Use stable invoice numbers and dates in documents and exports.
 
 The existing [screenshots](docs/screenshots) illustrate the application's visual vocabulary.

@@ -953,6 +953,10 @@ def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch, sumup_csv, 
         outgoing = "/invoices?dir=out&year=2026"
         assert b"TEST-001" in fetch(a, outgoing).data
         assert b"TEST-001" not in fetch(b, outgoing).data
+        for client in (a, b):
+            report = fetch(client, "/reports?p=2026-10&gen=bwa").get_data(as_text=True)
+            bwa = report.split('data-r="bwa"', 1)[1].split('data-r="eur"', 1)[0]
+            assert bwa.count("100,00") == 2 and "119,00" not in bwa
         for tenant, expected in (("tenant-a", "einnahme_rechnung"), ("tenant-b", "einnahme_ust19")):
             with sqlite3.connect(tmp_path / tenant / "data" / "bookkeeping.db") as ledger:
                 assert ledger.execute("SELECT category FROM transactions WHERE description=?",

@@ -85,7 +85,8 @@ net contribution and EUR 19.00 VAT for the payment.
 **Paid CSV import** In a fresh ledger, book EUR 119.00 on 10 October 2026 as domestic
 income at 19% with description `TEST-001 Müller GmbH`. Import the paid SumUp invoice
 TEST-001 twice. After each upload, October shows one journal entry, EUR 100.00 net,
-EUR 19.00 VAT and EUR 119.00 gross.
+EUR 19.00 VAT and EUR 119.00 gross. With no expenses the BWA shows EUR 100.00
+net revenue and profit.
 
 **Automated coverage** [Paid imports](../../tests/test_fx_import.py),
 [invoices](../../tests/test_invoices.py) and
