@@ -5186,13 +5186,17 @@ def _paid_import_receipt(conn, number, name, claims, paid_date, gross, items):
             """SELECT id, category, amount, description FROM transactions
                WHERE date = ? AND currency = 'EUR' AND amount > 0
                  AND invoice_id IS NULL AND expense_id IS NULL""", (paid_date,))
-        if tx["category"] in TAXABLE_BANK_INCOME and money(tx["amount"]) == gross
-        and (tx["description"] or "").strip() in references
+        if tx["category"] in TAXABLE_BANK_INCOME
+        and (ref := (tx["description"] or "").strip()) in references
+        and (money(tx["amount"]) == gross
+             or (number, paid_date, money(tx["amount"])) in claims.by_reference.get(ref, ()))
     ]
     if len(matches) > 1:
         raise ValueError("Mehrere passende Einnahmen gefunden. Bitte die Zahlungen prüfen.")
     if not matches:
         return None
+    if money(matches[0]["amount"]) != gross:
+        raise ValueError("USt-IdNr. und Rechnungstyp prüfen. Der Zahlungsbetrag weicht ab.")
     if claims.competes(number, matches[0]["description"].strip(), paid_date, gross):
         raise ValueError("Die Zahlung passt zu mehreren Rechnungen. Bitte den Verwendungszweck prüfen.")
     rate = TAXABLE_BANK_INCOME[matches[0]["category"]][0]
@@ -5398,9 +5402,16 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
                 first = paid_header(lines, include_date=False)
                 customer = _import_customer(conn, g(first, "customer_name"), g(first, "customer_address"),
                                             g(first, "customer_vat_id"))
-                kind = customer_kind(customer) or _norm_kind(g(first, "kind"))
+                declared = _norm_kind(g(first, "kind"))
+                kind = customer_kind(customer) or declared
                 if kind and g(first, "customer_name").lower() not in conflicts:
-                    _, _, _, gross = _invoice_amounts(cfg, customer, invoice_items(lines, True), kind in ("eu", "third"))
+                    items = invoice_items(lines, True)
+                    # A conflicting customer ID can change the gross on correction.
+                    # Both totals veto rival claims, only the resolved one can post.
+                    if declared and (declared == "domestic") != (kind == "domestic"):
+                        alternate = _invoice_amounts(cfg, customer, items, declared != "domestic")[3]
+                        claims.add(num, g(first, "customer_name"), next(iter(dates)), alternate)
+                    gross = _invoice_amounts(cfg, customer, items, kind != "domestic")[3]
             except (ArithmeticError, ValueError):
                 pass
         for payment in dates:
@@ -5440,7 +5451,6 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
     conflicts = {name for name, kinds in paid_kinds.items()
                  if any(len({basis or kind for basis in tax_bases[name]}) > 1 for kind in kinds)}
 
-    pending = []
     claims = _PaymentClaims()
     for num, rows in groups.items():
         collect_claims(num, rows)
@@ -5474,12 +5484,6 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
             if not items:
                 raise ValueError("keine Position (description) gefunden.")
 
-            pending.append((num, customer, kind, issue_date, service_from, service_to, items, paid_date, name))
-        except Exception as e:  # noqa
-            errors.append(f"{num or '(auto)'}: {e}")
-
-    for num, customer, kind, issue_date, service_from, service_to, items, paid_date, name in pending:
-        try:
             inv = create_invoice(
                 conn, cfg, customer=customer, kind=kind, issue_date=issue_date,
                 service_from=service_from, service_to=service_to, items=items,

@@ -1024,3 +1024,32 @@ def test_unpaid_group_cannot_set_conflicting_tax_basis_on_retry(conn, cfg, rever
             assert not core.import_invoices_csv(conn, cfg, corrected, render=False)["errors"]
             invoice = core.get_invoice_by_number(conn, "2026-10-0001")
             assert payment_snapshot(conn, cfg, tid) == (invoice["id"], "einnahme_rechnung", 1, 100, 19, 119, 19)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("issue", ["bad", "2026-10-01"])
+def test_conflicting_klar_tax_evidence_keeps_competing_claim(conn, cfg, reverse, issue):
+    header, row = KLAR_PAID.splitlines()
+    ref = "2026-10-0001 Müller GmbH"
+    rival = row.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", ref) + ",DE987654321"
+    tid = direct_receipt(conn, ref)
+    damaged = row.replace("2026-10-01", issue) + ",ATU12345678"
+    corrected = row + ",DE123456789"
+    for line in (damaged, corrected, corrected):
+        rows = [rival, line] if reverse else [line, rival]
+        text = "\n".join([header + ",customer_vat_id", *rows])
+        result = core.import_invoices_csv(conn, cfg, text, render=False)
+        assert not result["created"] and len(result["errors"]) == 2
+        assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+
+
+def test_unpaid_klar_invoice_uses_customer_created_by_paid_invoice(conn, cfg):
+    header = KLAR_PAID.splitlines()[0] + ",customer_vat_id"
+    paid = "2026-10-0001,2026-10-01,eu,Example Ltd,Advice,100,0,2026-10-10,ATU12345678"
+    unpaid = "2026-10-0002,2026-10-02,,Example Ltd,Advice,100,19,,"
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, paid, unpaid]), render=False)
+    assert result["created"] == ["2026-10-0001", "2026-10-0002"]
+    invoice = core.get_invoice_by_number(conn, "2026-10-0002")
+    assert (invoice["kind"], invoice["customer_vat_id"], invoice["gross"]) == ("eu", "ATU12345678", 100)
+    cfg["tax"]["taxation"] = "soll"
+    assert core.vat_data(conn, cfg, 2026, 4)["ust19"] == 0
