@@ -1,4 +1,6 @@
 """Wechselkurse (aus dem Cache, ohne Netz) und Rechnungs-CSV-Import."""
+from itertools import permutations
+
 import pytest
 
 import core
@@ -334,6 +336,28 @@ def test_paid_import_rejects_competing_invoice_references(conn, cfg, sumup_csv, 
     assert core.get_transaction(conn, tid)["invoice_id"] is None
 
 
+@pytest.mark.parametrize("number", ["TEST-001", "2026-10-0001"])
+@pytest.mark.parametrize("order", list(permutations(range(3))))
+def test_conflicting_group_keeps_competing_receipt_ambiguous(conn, cfg, sumup_csv, number, order):
+    header, paid, *_ = (sumup_csv if number == "TEST-001" else KLAR_PAID).splitlines()
+    reference = f"{number} Müller GmbH"
+    conflict = paid.replace("Müller GmbH", "Beispiel AG")
+    competing = conflict.replace(number, reference)
+    rows = [paid, competing, conflict]
+    tid = direct_receipt(conn, reference)
+    lo, hi, _ = core.period_bounds(2026, "month", 10)
+    corrected = [rows[i] for i in order if i != 2]
+    outcomes = []
+    for upload in ([rows[i] for i in order], corrected, corrected):
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *upload]), render=False)
+        report = core.euer(conn, cfg, lo, hi)
+        outcomes.append((result["created"], len(result["errors"]) > 0,
+                         core.get_transaction(conn, tid)["invoice_id"], len(core.list_ledger(conn, lo, hi)),
+                         report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"],
+                         core.vat_data(conn, cfg, 2026, 4)["ust19"]))
+    assert outcomes == [([], True, None, 1, 100, 19, 119, 19)] * 3
+
+
 def test_paid_import_isolates_truncated_klar_row(conn, cfg):
     header, paid = KLAR_PAID.splitlines()
     truncated = paid.rsplit(",", 1)[0].replace("2026-10-0001", "2026-10-0002")
@@ -595,3 +619,35 @@ def test_sumup_repeated_number_requires_consistent_payment(conn, cfg, sumup_csv,
             assert core.get_transaction(conn, tid)["invoice_id"] is None
         report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
         assert (report["betriebseinnahmen"], report["umsatz_ust"]) == (119, 19)
+
+
+@pytest.mark.parametrize("variation", ["amount", "issue", "truncated", "vat_id", "existing"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_rejected_klar_group_retains_valid_claims(conn, cfg, variation, reverse):
+    header, paid = KLAR_PAID.splitlines()
+    reference = "2026-10-0001 Müller GmbH"
+    conflict = paid.replace("Müller GmbH", "Beispiel AG")
+    competing = conflict.replace("2026-10-0001", reference)
+    if variation == "amount":
+        conflict = conflict.replace(",100,", ",bad,")
+    elif variation == "issue":
+        conflict = conflict.replace("2026-10-01", "")
+    elif variation == "truncated":
+        conflict = conflict.rsplit(",", 1)[0]
+    else:
+        paid = paid.replace("domestic", "eu")
+        if variation == "existing":
+            core.create_customer(conn, "Müller GmbH", "", "DE123456789")
+        else:
+            header += ",customer_vat_id"
+            paid += ",DE123456789"
+            conflict += ",DE987654321"
+            competing += ",DE987654321"
+    tid = direct_receipt(conn, reference)
+    group = [paid, conflict] if reverse else [conflict, paid]
+    for rows in (group, [paid], [paid]):
+        upload = "\n".join([header, *rows, competing])
+        result = core.import_invoices_csv(conn, cfg, upload, render=False)
+        assert not result["created"] and result["errors"]
+        assert core.get_transaction(conn, tid)["invoice_id"] is None
+        assert core.euer(conn, cfg, "2026-10-01", "2026-10-31")["betriebseinnahmen"] == 119

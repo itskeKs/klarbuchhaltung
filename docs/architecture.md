@@ -55,7 +55,9 @@ so one customer cannot claim another customer's receipt. Repeated SumUp entries
 for a paid number must agree on payment status, date and gross amount. Identical
 repeats are skipped after the first successful import. Klar invoice lines must
 agree on any payment date they supply. Only invoices with the same payment date
-and gross amount compete for a receipt.
+and gross amount compete for a receipt. A rejected group still competes
+under each customer's payment details. Removing a conflicting row and retrying
+cannot make a second invoice the owner of an ambiguous receipt.
 Check the original bookings before retrying. Repeated invoice numbers are skipped.
 A reference outside these forms requires manual reconciliation before import.
 
