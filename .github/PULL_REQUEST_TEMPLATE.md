@@ -13,6 +13,11 @@ Refs #
 <!-- Name the pytest scenarios added or changed. State how they failed before the fix.
 Explain when no test applies. -->
 
+## Fixed in passing
+
+<!-- For each small defect allowed by AGENTS.md under "Work comes from issues", give the file,
+the defect and the test that proves the fix on one line. Delete this section when empty. -->
+
 ## User check
 
 <!-- Copy the issue's user check. The acceptance run on this state reports here as a comment
