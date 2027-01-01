@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run the same static and documentation checks as CI.
+# Run the same static checks as CI. docs-check covers Markdown links and
+# invisible characters in tracked text files.
 # Bash 3.2 compatible (macOS default).
 set -o pipefail
 cd "$(dirname "$0")/.." || exit 1

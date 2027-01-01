@@ -10,12 +10,15 @@ labels: task
 
 ## Why it happens
 
-<!-- Only for defects and gaps: the cause, with file references checked against current main
-(`path/to/file:120`). Leave out for new capabilities. -->
+<!-- For defects and gaps, begin with `Reproduced: <action> → <result>` or
+`Not reproduced: <reason>`. Explain the cause with file references checked against current
+main (`path/to/file:120`). Mark unconfirmed causes as assumptions. Omit for new capabilities. -->
 
 ## Proposed change
 
-<!-- The smallest change that solves it. Reuse what exists; name the files. -->
+<!-- The smallest change that solves it. Name the files. For a new capability, start with
+the mechanism it reuses, the routes, commands or screens it touches and what already works.
+Check references (`path/to/file:120`) against current main. -->
 
 ## User check
 
@@ -43,4 +46,5 @@ what remains. Delete lines that do not apply. -->
 
 ## Out of scope
 
-<!-- What this issue deliberately does not do, and where it belongs instead (issue link). -->
+<!-- What this issue deliberately does not do, and where it belongs instead (issue link).
+Name every excluded location and explain why. Avoid blanket exclusions such as "elsewhere". -->
