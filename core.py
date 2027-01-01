@@ -5168,16 +5168,38 @@ def _paid_import_receipt(conn, number, references, paid_date, gross, items):
     return matches[0]
 
 
+def _sumup_payment(payment):
+    # Only the first three fields are structured. Notes may contain CSV delimiters.
+    parts = [part.strip() for part in payment.split(",", 3)]
+    if len(parts) < 3 or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", parts[2]):
+        raise ValueError("Zahlungsdatum fehlt oder ist ungültig (JJJJ-MM-TT).")
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,2})? EUR", parts[1]):
+        raise ValueError("Zahlung muss dem Gesamtbetrag in EUR entsprechen.")
+    return _parse_date_any(parts[2]), Decimal(parts[1][:-4])
+
+
 def _import_sumup(conn, cfg, reader, render):
     result = {"created": [], "skipped": [], "errors": []}
     rows = [(reader.line_num, row) for row in reader]
     paid_customers = defaultdict(set)
     payments = defaultdict(set)
-    for _, row in rows:
-        if (row.get("Zahlungsstatus") or "").strip() == "Vollständig bezahlt":
-            paid_customers[(row.get("Rechnungsnr.") or "").strip()].add((row.get("Kunde") or "").strip())
-    pending = []
     candidates = defaultdict(list)
+    for _, row in rows:
+        number = (row.get("Rechnungsnr.") or "").strip()
+        status = (row.get("Zahlungsstatus") or "").strip()
+        if status == "Vollständig bezahlt":
+            name = (row.get("Kunde") or "").strip()
+            paid_customers[number].add(name)
+            try:
+                key = _sumup_payment(row.get(_SUMUP_PAYMENT) or "")
+            except ValueError:
+                continue  # Report the row error during invoice validation.
+            candidates[key].append((number, name))
+            payments[number].add(key)
+        elif status == "Unbezahlt":
+            payments[number].add(None)
+
+    pending = []
     for line_num, row in rows:
         fields = {key: (value or "").strip() for key, value in row.items() if key}
         number = fields.get("Rechnungsnr.")
@@ -5214,20 +5236,13 @@ def _import_sumup(conn, cfg, reader, render):
             payment = fields.get(_SUMUP_PAYMENT, "")
             paid = None
             if status == "Vollständig bezahlt":
-                # Only the first three fields are structured. Notes may contain CSV delimiters.
-                parts = [part.strip() for part in payment.split(",", 3)]
-                if len(parts) < 3 or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", parts[2]):
-                    raise ValueError("Zahlungsdatum fehlt oder ist ungültig (JJJJ-MM-TT).")
-                if not re.fullmatch(r"[0-9]+(?:\.[0-9]{1,2})? EUR", parts[1]) or Decimal(parts[1][:-4]) != gross:
+                paid, amount = _sumup_payment(payment)
+                if amount != gross:
                     raise ValueError("Zahlung muss dem Gesamtbetrag in EUR entsprechen.")
-                paid = _parse_date_any(parts[2])
-                candidates[paid, gross].append((number, fields["Kunde"]))
             elif status != "Unbezahlt" or payment:
                 raise ValueError("Zahlungsstatus prüfen. Nur „Unbezahlt“ ohne Zahlung oder „Vollständig bezahlt“ möglich.")
             if len(paid_customers.get(number, ())) > 1:
                 raise ValueError("Mehrere Kunden für dieselbe Rechnungsnummer. Bitte die Zahlungen prüfen.")
-            if paid or number in paid_customers:
-                payments[number].add((paid, gross))
             _guard_open_period(issue, "Rechnungsimport")
             _guard_open_period(paid, "Zahlungsimport")
             customer = resolve_or_create_customer(conn, fields["Kunde"], "", None)
@@ -5382,7 +5397,7 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
                 candidates[key].append((num, g(head, "customer_name")))
             pending.append((num, customer, kind, issue_date, service_from, service_to, items, paid_date, key))
         except Exception as e:  # noqa
-            if num and len(rows) > 1:
+            if num:
                 index_rejected_claims(num, rows)
             errors.append(f"{num or '(auto)'}: {e}")
 

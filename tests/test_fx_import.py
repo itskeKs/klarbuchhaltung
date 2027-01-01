@@ -708,3 +708,19 @@ def test_sumup_unpaid_row_cannot_bypass_paid_conflict(conn, cfg, sumup_csv, orde
     corrected = core.import_invoices_csv(conn, cfg, "\n".join([header, paid]), render=False)
     assert corrected["created"] == ["TEST-001"]
     assert core.get_transaction(conn, tid)["invoice_id"] == core.get_invoice_by_number(conn, "TEST-001")["id"]
+
+
+@pytest.mark.parametrize("number,issue", [("TEST-001", "1.10.2026"), ("2026-10-0001", "2026-10-01")])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_missing_issue_date_preserves_payment_claim(conn, cfg, sumup_csv, number, issue, reverse):
+    header, paid, *_ = (sumup_csv if number == "TEST-001" else KLAR_PAID).splitlines()
+    reference = f"{number} Müller GmbH"
+    competing = paid.replace("Müller GmbH", "Beispiel AG").replace(number, reference)
+    tid = direct_receipt(conn, reference)
+    for row in (paid.replace(issue, "", 1), paid, paid):
+        rows = [competing, row] if reverse else [row, competing]
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+        assert not result["created"] and len(result["errors"]) == 2
+        assert core.get_transaction(conn, tid)["invoice_id"] is None
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"]) == (100, 19, 119)
