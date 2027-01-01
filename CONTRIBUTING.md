@@ -36,8 +36,8 @@ Keep personal data, credentials and bank statements out of the repository.
 | `make lint` | Python compilation and Bash syntax checks. |
 | `make test` | Agent rule contracts and then `python -m pytest`. The suite takes about 23 seconds on the onboarding machine. |
 | `make test-agent-rules` | Paired rule parity, the `CLAUDE.md` symlink and supported Codex hook payloads. |
-| `make docs-check` | Local links and images in tracked and new Markdown. It skips ignored files and `docs/archive/`. |
-| `make hooks` | Enables the repository pre-commit hook, which runs lint and docs checks on the staged tree. |
+| `make docs-check` | Local links and images in tracked and new Markdown. The link check skips ignored files and `docs/archive/`. Also checks tracked text for invisible characters. |
+| `make hooks` | Enables the repository pre-commit hook, which checks lint, Markdown links and invisible characters on the staged tree. |
 
 Use `.venv/bin/python -m pytest tests/test_hosted.py` for the focused hosted suite.
 The [Kit workflow](.github/workflows/tests-on-pr.yaml) runs `make lint`, `make test-agent-rules`
@@ -66,8 +66,9 @@ of hook approval. The Git hook enabled by `make hooks` is separate.
 1. Start with an issue in the [fork tracker](https://github.com/itskeKs/klarbuchhaltung/issues).
    Use the [task template](.github/ISSUE_TEMPLATE/task.md) to describe the problem, the
    proposed change, the user check, acceptance criteria and exclusions. For a defect,
-   verify the cause against current `main`. Read the owner's product decisions in
-   issue comments headed “Owner decision”.
+   reproduce it first and verify the cause against current `main`. For a new capability,
+   identify the existing code it builds on and what that code already handles.
+   Read the owner's product decisions in issue comments headed “Owner decision”.
 2. Use one branch and one PR per issue. Branch from `main` with a name such as
    `fix/bank-import-dedup`. If you lack write access, fork `itskeKs/klarbuchhaltung`,
    push the branch to your fork and open the PR against `itskeKs/klarbuchhaltung:main`.
@@ -96,14 +97,17 @@ assistants or agents.
 Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md). Describe the purpose, name the
 scenarios and tests, state how they failed before the fix and report the checks. Explain
 when a test does not apply. For visible changes, include before and after screenshots at
-desktop width and 360 px. Record the outcome of each user check on the PR. Report findings
+desktop width and 360 px. Record the outcome of each user check on the PR. List each small defect fixed
+in passing under "Fixed in passing" with its file and regression test. Report other findings
 outside the issue's scope through the [existing issue workflow](AGENTS.md#work-comes-from-issues)
 and link the record from the PR.
 
 ## Review and merge
 
-With the owner's publication authorization, the primary issue session may publish its
-branch and merge its PR. An authorized maintainer may finish an abandoned PR under the
+In the default Kit workflow, the issue session opens the PR and hands it to a fresh
+authorized maintainer for review, fixes and merge. Delegated workers never push or merge.
+Outside that workflow, the primary issue session may publish its branch and merge its PR
+with the owner's publication authorization. An authorized maintainer may finish an abandoned PR under the
 same gates. Use the trusted checkout with `origin` pointing to `itskeKs/klarbuchhaltung`
 and GitHub CLI authenticated as the owner `itskeKs` (ID 24968046).
 

@@ -16,8 +16,9 @@ test-agent-rules: ## Paired rules, CLAUDE.md symlink and Codex hook contracts
 lint: ## Check Python and Bash syntax without importing the application
 	"$(PYTHON)" scripts/lint.py
 
-docs-check: ## Check local Markdown links and image paths outside docs/archive/
+docs-check: ## Check Markdown links outside docs/archive/ and invisible characters in tracked text
 	"$(PYTHON)" scripts/check_docs.py
+	"$(PYTHON)" scripts/check_hygiene.py --check unicode
 
 hooks: ## Enable pre-commit lint and Markdown link checks
 	git config --local core.hooksPath .githooks
