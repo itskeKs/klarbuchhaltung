@@ -5316,6 +5316,9 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
         claims = defaultdict(list)
         continuations = []
         for row in rows:
+            # DictReader fills missing trailing fields with None. Recover only
+            # the payment claim here, never accept a truncated invoice.
+            row = {key: value or "" for key, value in row.items()}
             try:
                 payment = _parse_date_any(g(row, "paid_date"))
                 name = g(row, "customer_name")

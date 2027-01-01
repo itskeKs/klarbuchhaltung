@@ -59,6 +59,7 @@ and gross amount compete for a receipt. A valid payment still competes when its 
 is missing an issue date, even for a single row. A rejected group still
 competes under each customer's payment details. When checking rejected Klar groups,
 include compatible continuation items with blank customer or payment date.
+Missing trailing fields are treated as blank only for this check.
 A malformed amount cannot erase the other items in the claim. A SumUp
 customer conflict on paid rows also rejects unpaid rows with that number.
 Removing a conflicting row and retrying cannot make a second invoice the owner of an ambiguous receipt.

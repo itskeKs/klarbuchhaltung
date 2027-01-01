@@ -724,3 +724,20 @@ def test_missing_issue_date_preserves_payment_claim(conn, cfg, sumup_csv, number
         assert core.get_transaction(conn, tid)["invoice_id"] is None
         report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
         assert (report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"]) == (100, 19, 119)
+
+
+@pytest.mark.parametrize("column", ["customer_vat_id", "customer_address", "unit", "quantity"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_truncated_klar_metadata_preserves_payment_claim(conn, cfg, column, reverse):
+    header, paid = KLAR_PAID.splitlines()
+    header += "," + column
+    reference = "2026-10-0001 Müller GmbH"
+    competing = paid.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", reference) + ","
+    tid = direct_receipt(conn, reference)
+    for row in (paid, paid + ",", paid + ","):
+        rows = [competing, row] if reverse else [row, competing]
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+        assert not result["created"] and len(result["errors"]) == 2
+        assert core.get_transaction(conn, tid)["invoice_id"] is None
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"]) == (100, 19, 119)
