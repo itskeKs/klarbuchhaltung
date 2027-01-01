@@ -5394,29 +5394,31 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
         if not dates:
             return
 
-        gross = None
+        totals = set()
         # Only a complete, coherent group can rule out a different amount.
         if len(dates) == len(names) == 1:
             try:
-                # A damaged date alone does not invalidate a complete amount.
                 first = paid_header(lines, include_date=False)
                 customer = _import_customer(conn, g(first, "customer_name"), g(first, "customer_address"),
                                             g(first, "customer_vat_id"))
-                declared = _norm_kind(g(first, "kind"))
-                kind = customer_kind(customer) or declared
-                if kind and g(first, "customer_name").lower() not in conflicts:
+                if g(first, "customer_name").lower() not in conflicts:
+                    declared = _norm_kind(g(first, "kind"))
+                    resolved = customer_kind(customer) or declared
+                    # An unknown type could be corrected either way, even with
+                    # a known VAT ID. Only the resolved treatment can post.
+                    reverse_modes = ({False, True} if declared is None else
+                                     {declared != "domestic", resolved != "domestic"})
                     items = invoice_items(lines, True)
-                    # A conflicting customer ID can change the gross on correction.
-                    # Both totals veto rival claims, only the resolved one can post.
-                    if declared and (declared == "domestic") != (kind == "domestic"):
-                        alternate = _invoice_amounts(cfg, customer, items, declared != "domestic")[3]
-                        claims.add(num, g(first, "customer_name"), next(iter(dates)), alternate)
-                    gross = _invoice_amounts(cfg, customer, items, kind != "domestic")[3]
+                    totals = {_invoice_amounts(cfg, customer, items, mode)[3] for mode in reverse_modes}
             except (ArithmeticError, ValueError):
                 pass
+        # Only a coherent group can supply the owner of a continuation.
+        if not totals and any(not g(row, "customer_name") for row in lines):
+            names.add("")
         for payment in dates:
-            for name in names or {""}:
-                claims.add(num, name, payment, gross)
+            for name in names:
+                for gross in totals or {None}:
+                    claims.add(num, name, payment, gross)
 
     groups = OrderedDict()
     loose = []

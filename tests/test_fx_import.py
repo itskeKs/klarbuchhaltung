@@ -1053,3 +1053,33 @@ def test_unpaid_klar_invoice_uses_customer_created_by_paid_invoice(conn, cfg):
     assert (invoice["kind"], invoice["customer_vat_id"], invoice["gross"]) == ("eu", "ATU12345678", 100)
     cfg["tax"]["taxation"] = "soll"
     assert core.vat_data(conn, cfg, 2026, 4)["ust19"] == 0
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_bad_klar_kind_cannot_hide_a_domestic_claim(conn, cfg, reverse):
+    header, row = KLAR_PAID.splitlines()
+    ref = "2026-10-0001 Müller GmbH"
+    rival = row.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", ref) + ",DE987654321"
+    tid = direct_receipt(conn, ref)
+    for kind in ("bad", "domestic", "domestic"):
+        line = row.replace("domestic", kind) + ",ATU12345678"
+        rows = [rival, line] if reverse else [line, rival]
+        text = "\n".join([header + ",customer_vat_id", *rows])
+        result = core.import_invoices_csv(conn, cfg, text, render=False)
+        assert not result["created"] and len(result["errors"]) == 2
+        assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+
+
+@pytest.mark.parametrize("order", list(permutations(range(3))))
+def test_conflicting_klar_headers_cannot_fill_in_a_missing_customer(conn, cfg, order):
+    header, row = KLAR_PAID.splitlines()
+    ref = "2026-10-0001 Müller GmbH"
+    known = row.replace("Müller GmbH", "Beispiel AG")
+    rival = known.replace("2026-10-0001", ref)
+    damaged = [row.replace("Müller GmbH", ""), known.replace("2026-10-01", "2026-10-02"), rival]
+    tid = direct_receipt(conn, ref)
+    corrected = [row if i == 0 else rival for i in order if i != 1]
+    for lines in ([damaged[i] for i in order], corrected, corrected):
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *lines]), render=False)
+        assert not result["created"] and len(result["errors"]) == 2
+        assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
