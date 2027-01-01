@@ -1573,36 +1573,30 @@ def import_einvoice(conn, cfg, raw):
         raise
 
 
-def _invoice_line(cfg, it, reverse):
-    qty = Decimal(str(it.get("quantity", 1)).replace(",", "."))
-    price = Decimal(str(it["unit_price"]).replace(",", "."))
-    rate = 0 if reverse else int(it.get("vat_rate", cfg["invoice"]["default_vat_rate"]))
-    desc = (it.get("description") or "").strip()
-    if not desc:
-        raise ValueError("Jede Rechnungsposition braucht eine Leistungsbeschreibung.")
-    return {
-        "description": desc,
-        "quantity": qty,
-        "unit": (it.get("unit") or "-"),
-        "unit_price": price,
-        "vat_rate": rate,
-        "line_net": money(qty * price),
-    }
-
-
 def _invoice_amounts(cfg, cust, items, reverse):
-    norm = [_invoice_line(cfg, it, reverse) for it in items]
+    norm = []
+    for it in items:
+        qty = Decimal(str(it.get("quantity", 1)).replace(",", "."))
+        price = Decimal(str(it["unit_price"]).replace(",", "."))
+        rate = 0 if reverse else int(it.get("vat_rate", cfg["invoice"]["default_vat_rate"]))
+        desc = (it.get("description") or "").strip()
+        if not desc:
+            raise ValueError("Jede Rechnungsposition braucht eine Leistungsbeschreibung.")
+        norm.append({
+            "description": desc,
+            "quantity": qty,
+            "unit": (it.get("unit") or "-"),
+            "unit_price": price,
+            "vat_rate": rate,
+            "line_net": money(qty * price),
+        })
+    if not norm:
+        raise ValueError("Rechnung braucht mindestens eine Position.")
+
     # Keine Rechnung aus Platzhaltern/Defaults: ohne echten Empfänger und echten Betrag
     # wird NICHTS angelegt (gilt für Chat, Formular, CLI und MCP gleichermaßen).
     if not cust["name"]:
         raise ValueError("Rechnung braucht einen Empfänger.")
-
-    return _invoice_totals(norm, reverse)
-
-
-def _invoice_totals(norm, reverse):
-    if not norm:
-        raise ValueError("Rechnung braucht mindestens eine Position.")
 
     net = money(sum(i["line_net"] for i in norm))
     if net <= 0:
@@ -5168,6 +5162,19 @@ def _paid_import_receipt(conn, number, references, paid_date, gross, items):
     return matches[0]
 
 
+def _claim_index(candidates, uncertain):
+    # An unreadable paid claim can prevent assignment, never authorize one.
+    unresolved = {date: _payment_references(group) for date, group in uncertain.items()}
+    index = {}
+    for key, group in candidates.items():
+        references = _payment_references(group)
+        for ref, numbers in references.items():
+            for date in (key[0], None):
+                numbers.update(unresolved.get(date, {}).get(ref, ()))
+        index[key] = references
+    return index
+
+
 def _sumup_payment(payment):
     # Only the first three fields are structured. Notes may contain CSV delimiters.
     parts = [part.strip() for part in payment.split(",", 3)]
@@ -5184,6 +5191,8 @@ def _import_sumup(conn, cfg, reader, render):
     paid_customers = defaultdict(set)
     payments = defaultdict(set)
     candidates = defaultdict(list)
+    uncertain = defaultdict(set)
+    invalid_payments = set()
     for _, row in rows:
         number = (row.get("Rechnungsnr.") or "").strip()
         status = (row.get("Zahlungsstatus") or "").strip()
@@ -5193,6 +5202,8 @@ def _import_sumup(conn, cfg, reader, render):
             try:
                 key = _sumup_payment(row.get(_SUMUP_PAYMENT) or "")
             except ValueError:
+                invalid_payments.add(number)
+                uncertain[None].add((number, name))
                 continue  # Report the row error during invoice validation.
             candidates[key].append((number, name))
             payments[number].add(key)
@@ -5238,6 +5249,8 @@ def _import_sumup(conn, cfg, reader, render):
             if status == "Vollständig bezahlt":
                 paid, amount = _sumup_payment(payment)
                 if amount != gross:
+                    invalid_payments.add(number)
+                    uncertain[paid].add((number, fields["Kunde"]))
                     raise ValueError("Zahlung muss dem Gesamtbetrag in EUR entsprechen.")
             elif status != "Unbezahlt" or payment:
                 raise ValueError("Zahlungsstatus prüfen. Nur „Unbezahlt“ ohne Zahlung oder „Vollständig bezahlt“ möglich.")
@@ -5253,10 +5266,10 @@ def _import_sumup(conn, cfg, reader, render):
         except ValueError as exc:
             result["errors"].append(f"{number or f'Zeile {line_num}'}: {exc}")
 
-    references = {key: _payment_references(group) for key, group in candidates.items()}
+    references = _claim_index(candidates, uncertain)
     for number, customer, issue, due, item, paid, gross in pending:
         try:
-            if len(payments[number]) > 1:
+            if number in invalid_payments or len(payments[number]) > 1:
                 raise ValueError("Abweichende Zahlungen für dieselbe Rechnungsnummer. Bitte die Zahlungen prüfen.")
             create_invoice(conn, cfg, customer=customer, kind="domestic", issue_date=issue,
                            service_from=issue, service_to=None, items=[item], number=number,
@@ -5296,10 +5309,12 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
         src = fieldmap.get(key)
         return (row.get(src, "") if src else "").strip()
 
-    def invoice_items(rows):
+    def invoice_items(rows, paid):
         items = []
         for r in rows:
             desc = g(r, "description")
+            if paid and (not desc or not g(r, "unit_price")):
+                raise ValueError("Bitte Beschreibung und Einzelpreis aller bezahlten Positionen prüfen.")
             if not desc:
                 continue
             items.append({
@@ -5312,62 +5327,36 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
         return items
 
     def index_rejected_claims(num, rows):
-        # Invalid metadata on one row must not hide another customer's payment.
-        claims = defaultdict(list)
-        continuations = []
-        for row in rows:
-            # DictReader fills missing trailing fields with None. Recover only
-            # the payment claim here, never accept a truncated invoice.
-            row = {key: value or "" for key, value in row.items()}
-            try:
-                payment = _parse_date_any(g(row, "paid_date"))
-                name = g(row, "customer_name")
-                if payment and name:
-                    claims[payment, name].append(row)
-                else:
-                    continuations.append((payment, name, row))
-            except (AttributeError, ValueError):
-                continue
-        # A paid row without a customer can still claim its exact number.
-        for date, owner, _ in continuations:
-            if date and not owner:
-                claims.setdefault((date, ""), [])
-
-        for date, owner, row in continuations:
-            possible = [key for key in claims
-                        if (not date or date == key[0]) and (not owner or owner == key[1])]
-            if len(possible) == 1:
-                claims[possible[0]].append(row)
-            elif len(possible) > 1:
-                # The amount cannot be attributed reliably. Keep matching
-                # references on these dates unassigned until the CSV is fixed.
-                for payment, name in possible:
-                    uncertain[payment].add((num, name))
-
-        for (payment, name), lines in claims.items():
-            if not lines or (num, name) in uncertain.get(payment, ()):
-                continue
-            first = lines[0]
-            address = g(first, "customer_address")
-            vat_id = g(first, "customer_vat_id")
-            customer = (_import_customer(conn, name, address, vat_id) if name else
-                        {"address": _import_address(address), "vat_id": vat_id})
-            kind = customer_kind(customer) or _norm_kind(g(first, "kind"))
-            reverse = kind in ("eu", "third")
-            items = []
-            for item in invoice_items(lines):
+        # Never price a rejected invoice from a subset of its lines. Blank
+        # trailing fields are recovered only for matching, not for posting.
+        lines = [{k: v or "" for k, v in row.items()} for row in rows]
+        names = {g(row, "customer_name") for row in lines} - {""}
+        dates = set()
+        for row in lines:
+            raw = g(row, "paid_date")
+            if raw:
                 try:
-                    normalized = _invoice_line(cfg, item, reverse)
-                    if normalized["line_net"].is_finite():
-                        items.append(normalized)
-                except (ArithmeticError, ValueError):
-                    continue
+                    dates.add(_parse_date_any(raw))
+                except ValueError:
+                    dates.add(None)
+        if not dates:
+            return
+
+        if len(dates) == len(names) == 1 and None not in dates:
+            payment, name = next(iter(dates)), next(iter(names))
+            first = next(row for row in lines if g(row, "customer_name"))
             try:
-                _, _, _, gross = _invoice_totals(items, reverse)
+                customer = _import_customer(conn, name, g(first, "customer_address"), g(first, "customer_vat_id"))
+                kind = customer_kind(customer) or _norm_kind(g(first, "kind"))
+                _, _, _, gross = _invoice_amounts(cfg, customer, invoice_items(lines, True), kind in ("eu", "third"))
             except (ArithmeticError, ValueError):
-                uncertain[payment].add((num, name))
-                continue
-            candidates[payment, gross].append((num, name))
+                pass
+            else:
+                candidates[payment, gross].append((num, name))
+                return
+
+        for payment in dates:
+            uncertain[payment].update((num, name) for name in names or {""})
 
     groups = OrderedDict()
     loose = []
@@ -5407,7 +5396,7 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
                 conn, g(head, "customer_name"), g(head, "customer_address"),
                 g(head, "customer_vat_id"))
 
-            items = invoice_items(rows)
+            items = invoice_items(rows, paid_date)
             if not items:
                 raise ValueError("keine Position (description) gefunden.")
 
@@ -5423,8 +5412,7 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
                 index_rejected_claims(num, rows)
             errors.append(f"{num or '(auto)'}: {e}")
 
-    references = {key: _payment_references([*group, *uncertain.get(key[0], ())])
-                  for key, group in candidates.items()}
+    references = _claim_index(candidates, uncertain)
     for num, customer, kind, issue_date, service_from, service_to, items, paid_date, key in pending:
         try:
             inv = create_invoice(

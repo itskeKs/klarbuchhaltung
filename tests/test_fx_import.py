@@ -772,3 +772,63 @@ def test_rejected_klar_group_keeps_claims_with_uncertain_owner(conn, cfg, case, 
         report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
         assert (report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"]) == (100, 19, 119)
         assert core.vat_data(conn, cfg, 2026, 4)["ust19"] == 19
+
+
+@pytest.mark.parametrize("invalid", ["date", "price", "quantity", "rate", "no_price", "no_description", "other_date", "other_name"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_bad_continuation_does_not_reduce_klar_claim(conn, cfg, invalid, reverse):
+    header, paid = KLAR_PAID.splitlines()
+    header += ",quantity"
+    paid += ",1"
+    reference = "2026-10-0001 Müller GmbH"
+    competing = paid.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", reference)
+    half = paid.replace(",100,", ",50,")
+    broken = half.split(",")
+    column, value = {
+        "date": (7, "2026-10-40"), "price": (5, "bad"), "quantity": (8, "bad"), "rate": (6, "bad"),
+        "no_price": (5, ""), "no_description": (4, ""), "other_date": (7, "2026-10-11"),
+        "other_name": (3, "Beispiel AG"),
+    }[invalid]
+    broken[column] = value
+    tid = direct_receipt(conn, reference)
+    for line in (",".join(broken), half, half):
+        rows = [half, line, competing]
+        if reverse:
+            rows.reverse()
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+        assert not result["created"] and result["errors"]
+        assert core.get_transaction(conn, tid)["invoice_id"] is None
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"]) == (100, 19, 119)
+
+
+@pytest.mark.parametrize("amount", ["119.000", "119,00"])
+@pytest.mark.parametrize("unpaid", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_malformed_sumup_payment_keeps_claim(conn, cfg, sumup_csv, amount, unpaid, reverse):
+    header, paid, _ = sumup_csv.splitlines()
+    reference = "TEST-001 Müller GmbH"
+    broken = paid.replace("119.00 EUR", f"{amount} EUR")
+    competing = paid.replace("Müller GmbH", "Beispiel AG").replace("TEST-001", reference)
+    other = paid.split("Vollständig bezahlt")[0] + "Unbezahlt;;Müller GmbH;1;;;DE;DE;Inland" if unpaid else competing
+    tid = direct_receipt(conn, reference)
+    rows = [other, broken] if reverse else [broken, other]
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+    assert not result["created"] and result["errors"]
+    assert core.get_transaction(conn, tid)["invoice_id"] is None
+    corrected = [paid] if unpaid else [paid, competing]
+    for _ in range(2):
+        core.import_invoices_csv(conn, cfg, "\n".join([header, *corrected]), render=False)
+        assert bool(core.get_transaction(conn, tid)["invoice_id"]) == unpaid
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"]) == (100, 19, 119)
+
+
+def test_paid_klar_keeps_explicit_zero_price_item(conn, cfg):
+    header, paid = KLAR_PAID.splitlines()
+    tid = direct_receipt(conn, "2026-10-0001 Müller GmbH")
+    upload = "\n".join([header, paid, paid.replace(",100,", ",0,")])
+    result = core.import_invoices_csv(conn, cfg, upload, render=False)
+    assert not result["errors"]
+    invoice_id = core.get_transaction(conn, tid)["invoice_id"]
+    assert len(core.get_invoice_items(conn, invoice_id)) == 2

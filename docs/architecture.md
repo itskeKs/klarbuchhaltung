@@ -54,18 +54,18 @@ Paid rows with the same number and different customers are rejected together
 so one customer cannot claim another customer's receipt. Repeated SumUp entries
 for a paid number must agree on payment status, date and gross amount. Identical
 repeats are skipped after the first successful import. Klar invoice lines must
-agree on any payment date they supply. When amounts are known, only invoices with the
-same payment date and gross amount compete for a receipt. A valid payment still competes when its invoice
-is missing an issue date, even for a single row. A rejected group still
-competes under each customer's payment details. When checking rejected Klar groups,
-include continuation items only when their owner is clear. A missing customer
-still leaves the number itself as a reference. If a continuation has several
-possible owners or a rejected claim has no usable total, leave matching
-references on that payment date unassigned until the upload is corrected.
-Missing trailing fields are treated as blank only for this check.
-A malformed amount cannot erase the other items in the claim. A SumUp
-customer conflict on paid rows also rejects unpaid rows with that number.
-Removing a conflicting row and retrying cannot make a second invoice the owner of an ambiguous receipt.
+agree on any payment date they supply. Each paid item requires a description
+and an explicit unit price, which may be zero. Do not price a rejected invoice
+from a subset of its lines.
+
+Complete claims compete only on the same payment date and gross amount.
+Even a rejected invoice can have an intact payment, for example when its issue
+date is missing. Recover missing trailing fields as blanks only for this check.
+If the owner or total is uncertain, leave matching references on the payment
+date unassigned until the upload is corrected. An unreadable payment field
+can block an exact reference across dates. It can never authorize assignment.
+A missing customer still leaves the number itself as a reference. A malformed
+paid SumUp entry also prevents an unpaid repeat from claiming its number.
 Check the original bookings before retrying. Repeated invoice numbers are skipped.
 A reference outside these forms requires manual reconciliation before import.
 
