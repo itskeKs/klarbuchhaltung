@@ -1573,23 +1573,29 @@ def import_einvoice(conn, cfg, raw):
         raise
 
 
+def _invoice_line(cfg, it, reverse):
+    qty = Decimal(str(it.get("quantity", 1)).replace(",", "."))
+    price = Decimal(str(it["unit_price"]).replace(",", "."))
+    rate = 0 if reverse else int(it.get("vat_rate", cfg["invoice"]["default_vat_rate"]))
+    desc = (it.get("description") or "").strip()
+    if not desc:
+        raise ValueError("Jede Rechnungsposition braucht eine Leistungsbeschreibung.")
+    return {
+        "description": desc,
+        "quantity": qty,
+        "unit": (it.get("unit") or "-"),
+        "unit_price": price,
+        "vat_rate": rate,
+        "line_net": money(qty * price),
+    }
+
+
 def _invoice_amounts(cfg, cust, items, reverse):
-    norm = []
-    for it in items:
-        qty = Decimal(str(it.get("quantity", 1)).replace(",", "."))
-        price = Decimal(str(it["unit_price"]).replace(",", "."))
-        rate = 0 if reverse else int(it.get("vat_rate", cfg["invoice"]["default_vat_rate"]))
-        desc = (it.get("description") or "").strip()
-        if not desc:
-            raise ValueError("Jede Rechnungsposition braucht eine Leistungsbeschreibung.")
-        norm.append({
-            "description": desc,
-            "quantity": qty,
-            "unit": (it.get("unit") or "-"),
-            "unit_price": price,
-            "vat_rate": rate,
-            "line_net": money(qty * price),
-        })
+    norm = [_invoice_line(cfg, it, reverse) for it in items]
+    return _invoice_totals(cust, norm, reverse)
+
+
+def _invoice_totals(cust, norm, reverse):
     if not norm:
         raise ValueError("Rechnung braucht mindestens eine Position.")
 
@@ -5216,10 +5222,10 @@ def _import_sumup(conn, cfg, reader, render):
                     raise ValueError("Zahlung muss dem Gesamtbetrag in EUR entsprechen.")
                 paid = _parse_date_any(parts[2])
                 candidates[paid, gross].append((number, fields["Kunde"]))
-                if len(paid_customers[number]) > 1:
-                    raise ValueError("Mehrere Kunden für dieselbe Rechnungsnummer. Bitte die Zahlungen prüfen.")
             elif status != "Unbezahlt" or payment:
                 raise ValueError("Zahlungsstatus prüfen. Nur „Unbezahlt“ ohne Zahlung oder „Vollständig bezahlt“ möglich.")
+            if len(paid_customers.get(number, ())) > 1:
+                raise ValueError("Mehrere Kunden für dieselbe Rechnungsnummer. Bitte die Zahlungen prüfen.")
             if paid or number in paid_customers:
                 payments[number].add((paid, gross))
             _guard_open_period(issue, "Rechnungsimport")
@@ -5293,12 +5299,15 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
     def index_rejected_claims(num, rows):
         # Invalid metadata on one row must not hide another customer's payment.
         claims = defaultdict(list)
+        continuations = []
         for row in rows:
             try:
                 payment = _parse_date_any(g(row, "paid_date"))
                 name = g(row, "customer_name")
                 if payment and name:
                     claims[payment, name].append(row)
+                else:
+                    continuations.append((payment, name, row))
             except (AttributeError, ValueError):
                 continue
         for (payment, name), lines in claims.items():
@@ -5306,7 +5315,20 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
             try:
                 customer = _import_customer(conn, name, g(first, "customer_address"), g(first, "customer_vat_id"))
                 kind = customer_kind(customer) or _norm_kind(g(first, "kind"))
-                _, _, _, gross = _invoice_amounts(cfg, customer, invoice_items(lines), kind in ("eu", "third"))
+                reverse = kind in ("eu", "third")
+                # Blank metadata inherits the invoice header on a corrected upload.
+                lines.extend(row for date, owner, row in continuations
+                             if (not date or date == payment) and (not owner or owner == name))
+                items = []
+                for line in lines:
+                    try:
+                        for item in invoice_items([line]):
+                            normalized = _invoice_line(cfg, item, reverse)
+                            if normalized["line_net"].is_finite():
+                                items.append(normalized)
+                    except (ArithmeticError, AttributeError, ValueError):
+                        continue
+                _, _, _, gross = _invoice_totals(customer, items, reverse)
             except (ArithmeticError, AttributeError, ValueError):
                 continue
             candidates[payment, gross].append((num, name))
