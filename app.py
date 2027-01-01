@@ -878,6 +878,7 @@ def zahlungen_export():
     import io
     from flask import Response
     hosted = app.config.get("KLAR_HOSTED")
+    home = core.home_currency()
     with closing(core.db()) as conn:
         # Read one snapshot even if a sync assigns a booking date during export.
         conn.execute("BEGIN")
@@ -885,7 +886,7 @@ def zahlungen_export():
         reviews = core.pending_bank_statement_amounts(conn) if hosted else []
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["Datum", "Beschreibung", "Betrag", "Währung", "Betrag_EUR",
+    w.writerow(["Datum", "Beschreibung", "Betrag", "Währung", f"Betrag_{home}",
                 "Kategorie", "Typ"])
     def sheet_text(text):
         if (hosted and text
@@ -900,7 +901,7 @@ def zahlungen_export():
         if row["covered"]:
             amount, currency = row["amount"], row["currency"]
             w.writerow(["", "Bestätigter Bankumsatz – Buchungsmonat noch offen", amount,
-                        sheet_text(currency), amount if currency == "EUR" else None, "offen", ""])
+                        sheet_text(currency), amount if currency == home else None, "offen", ""])
     return Response(out.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition": "attachment; filename=zahlungen.csv"})
 
