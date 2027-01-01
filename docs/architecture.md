@@ -58,14 +58,22 @@ agree on any payment date they supply. Each paid item requires a description
 and an explicit unit price, which may be zero. Do not price a rejected invoice
 from a subset of its lines.
 
-Complete claims compete only on the same payment date and gross amount.
-Even a rejected invoice can have an intact payment, for example when its issue
-date is missing. Recover missing trailing fields as blanks only for this check.
-If the owner or total is uncertain, leave matching references on the payment
-date unassigned until the upload is corrected. An unreadable payment field
-can block an exact reference across dates. It can never authorize assignment.
-A missing customer still leaves the number itself as a reference. A malformed
-paid SumUp entry also prevents an unpaid repeat from claiming its number.
+Before posting, both readers collect possible claims from the whole upload.
+Only an explicit unpaid SumUp row without a transfer or a Klar group with
+blank payment dates indicates no payment. A contradictory status cannot
+hide a transfer. Rejected rows can block another claim but cannot authorize
+a link. A known date or gross amount rules out a different payment even if
+the other field is unreadable. Conflicting amounts or incomplete items leave
+the total uncertain. When a customer is missing, the complete invoice number
+alone or at either end of a space-separated reference can block assignment.
+A damaged repeat also blocks posting another SumUp row for the same number.
+Klar continuation lines can precede the header. Supplied invoice details
+must agree across paid lines. A shifted or truncated row cannot establish
+a payment date, amount or customer. Duplicate Klar invoice headings are
+rejected before reading records. Conflicting tax treatments for the same
+new customer on a paid invoice block all rows for that customer. Customer creation and
+invoice insertion share a transaction so rejected rows cannot change the
+tax basis for a retry.
 Check the original bookings before retrying. Repeated invoice numbers are skipped.
 A reference outside these forms requires manual reconciliation before import.
 
