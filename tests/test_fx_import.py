@@ -741,3 +741,34 @@ def test_truncated_klar_metadata_preserves_payment_claim(conn, cfg, column, reve
         assert core.get_transaction(conn, tid)["invoice_id"] is None
         report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
         assert (report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"]) == (100, 19, 119)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("case", ["missing_name", "blank_date", "supplied_date", "both_split", "missing_item"])
+def test_rejected_klar_group_keeps_claims_with_uncertain_owner(conn, cfg, case, reverse):
+    header, paid = KLAR_PAID.splitlines()
+    number = "2026-10-0001"
+    reference = f"{number} Müller GmbH"
+    other = paid.replace("Müller GmbH", "Beispiel AG")
+    competing = other.replace(number, reference)
+    original = [paid]
+    if case == "missing_item":
+        blocks = [[paid.replace("Beratung", "")], [competing]]
+    elif case == "missing_name":
+        blocks = [[paid], [competing.replace("Beispiel AG", "")]]
+    else:
+        half = other.replace(",100,", ",50,")
+        continuation = f"{number},,,,Beratung,50,19," + ("2026-10-10" if case == "supplied_date" else "")
+        original = [paid.replace(",100,", ",50,"), continuation] if case == "both_split" else [paid]
+        blocks = [original, [half, continuation], [competing]]
+    if reverse:
+        blocks.reverse()
+    tid = direct_receipt(conn, reference)
+    corrected = [*original, competing]
+    for rows in ([line for block in blocks for line in block], corrected, corrected):
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+        assert not result["created"] and result["errors"]
+        assert core.get_transaction(conn, tid)["invoice_id"] is None
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"]) == (100, 19, 119)
+        assert core.vat_data(conn, cfg, 2026, 4)["ust19"] == 19

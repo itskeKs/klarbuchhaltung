@@ -1592,17 +1592,17 @@ def _invoice_line(cfg, it, reverse):
 
 def _invoice_amounts(cfg, cust, items, reverse):
     norm = [_invoice_line(cfg, it, reverse) for it in items]
-    return _invoice_totals(cust, norm, reverse)
-
-
-def _invoice_totals(cust, norm, reverse):
-    if not norm:
-        raise ValueError("Rechnung braucht mindestens eine Position.")
-
     # Keine Rechnung aus Platzhaltern/Defaults: ohne echten Empfänger und echten Betrag
     # wird NICHTS angelegt (gilt für Chat, Formular, CLI und MCP gleichermaßen).
     if not cust["name"]:
         raise ValueError("Rechnung braucht einen Empfänger.")
+
+    return _invoice_totals(norm, reverse)
+
+
+def _invoice_totals(norm, reverse):
+    if not norm:
+        raise ValueError("Rechnung braucht mindestens eine Position.")
 
     net = money(sum(i["line_net"] for i in norm))
     if net <= 0:
@@ -5328,26 +5328,44 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
                     continuations.append((payment, name, row))
             except (AttributeError, ValueError):
                 continue
+        # A paid row without a customer can still claim its exact number.
+        for date, owner, _ in continuations:
+            if date and not owner:
+                claims.setdefault((date, ""), [])
+
+        for date, owner, row in continuations:
+            possible = [key for key in claims
+                        if (not date or date == key[0]) and (not owner or owner == key[1])]
+            if len(possible) == 1:
+                claims[possible[0]].append(row)
+            elif len(possible) > 1:
+                # The amount cannot be attributed reliably. Keep matching
+                # references on these dates unassigned until the CSV is fixed.
+                for payment, name in possible:
+                    uncertain[payment].add((num, name))
+
         for (payment, name), lines in claims.items():
+            if not lines or (num, name) in uncertain.get(payment, ()):
+                continue
             first = lines[0]
+            address = g(first, "customer_address")
+            vat_id = g(first, "customer_vat_id")
+            customer = (_import_customer(conn, name, address, vat_id) if name else
+                        {"address": _import_address(address), "vat_id": vat_id})
+            kind = customer_kind(customer) or _norm_kind(g(first, "kind"))
+            reverse = kind in ("eu", "third")
+            items = []
+            for item in invoice_items(lines):
+                try:
+                    normalized = _invoice_line(cfg, item, reverse)
+                    if normalized["line_net"].is_finite():
+                        items.append(normalized)
+                except (ArithmeticError, ValueError):
+                    continue
             try:
-                customer = _import_customer(conn, name, g(first, "customer_address"), g(first, "customer_vat_id"))
-                kind = customer_kind(customer) or _norm_kind(g(first, "kind"))
-                reverse = kind in ("eu", "third")
-                # Blank metadata inherits the invoice header on a corrected upload.
-                lines.extend(row for date, owner, row in continuations
-                             if (not date or date == payment) and (not owner or owner == name))
-                items = []
-                for line in lines:
-                    try:
-                        for item in invoice_items([line]):
-                            normalized = _invoice_line(cfg, item, reverse)
-                            if normalized["line_net"].is_finite():
-                                items.append(normalized)
-                    except (ArithmeticError, AttributeError, ValueError):
-                        continue
-                _, _, _, gross = _invoice_totals(customer, items, reverse)
-            except (ArithmeticError, AttributeError, ValueError):
+                _, _, _, gross = _invoice_totals(items, reverse)
+            except (ArithmeticError, ValueError):
+                uncertain[payment].add((num, name))
                 continue
             candidates[payment, gross].append((num, name))
 
@@ -5363,6 +5381,7 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
 
     pending = []
     candidates = defaultdict(list)
+    uncertain = defaultdict(set)
     created, skipped, errors = [], [], []
     for num, rows in batches:
         head = rows[0]
@@ -5404,7 +5423,8 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
                 index_rejected_claims(num, rows)
             errors.append(f"{num or '(auto)'}: {e}")
 
-    references = {key: _payment_references(group) for key, group in candidates.items()}
+    references = {key: _payment_references([*group, *uncertain.get(key[0], ())])
+                  for key, group in candidates.items()}
     for num, customer, kind, issue_date, service_from, service_to, items, paid_date, key in pending:
         try:
             inv = create_invoice(

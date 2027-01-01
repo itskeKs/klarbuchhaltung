@@ -54,11 +54,14 @@ Paid rows with the same number and different customers are rejected together
 so one customer cannot claim another customer's receipt. Repeated SumUp entries
 for a paid number must agree on payment status, date and gross amount. Identical
 repeats are skipped after the first successful import. Klar invoice lines must
-agree on any payment date they supply. Only invoices with the same payment date
-and gross amount compete for a receipt. A valid payment still competes when its invoice
+agree on any payment date they supply. When amounts are known, only invoices with the
+same payment date and gross amount compete for a receipt. A valid payment still competes when its invoice
 is missing an issue date, even for a single row. A rejected group still
 competes under each customer's payment details. When checking rejected Klar groups,
-include compatible continuation items with blank customer or payment date.
+include continuation items only when their owner is clear. A missing customer
+still leaves the number itself as a reference. If a continuation has several
+possible owners or a rejected claim has no usable total, leave matching
+references on that payment date unassigned until the upload is corrected.
 Missing trailing fields are treated as blank only for this check.
 A malformed amount cannot erase the other items in the claim. A SumUp
 customer conflict on paid rows also rejects unpaid rows with that number.
