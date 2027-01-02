@@ -1083,3 +1083,77 @@ def test_conflicting_klar_headers_cannot_fill_in_a_missing_customer(conn, cfg, o
         result = core.import_invoices_csv(conn, cfg, "\n".join([header, *lines]), render=False)
         assert not result["created"] and len(result["errors"]) == 2
         assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_registered_customer_cannot_hide_uploaded_klar_tax_evidence(conn, cfg, reverse):
+    header, row = KLAR_PAID.splitlines()
+    ref = "2026-10-0001 Müller GmbH"
+    core.create_customer(conn, "Müller GmbH", "", "ATU12345678")
+    rival = row.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", ref) + ",DE222222222"
+    tid = direct_receipt(conn, ref)
+    for kind in ("eu", "domestic", "domestic"):
+        line = row.replace("domestic", kind) + ",DE123456789"
+        rows = [rival, line] if reverse else [line, rival]
+        text = "\n".join([header + ",customer_vat_id", *rows])
+        result = core.import_invoices_csv(conn, cfg, text, render=False)
+        assert not result["created"] and len(result["errors"]) == 2
+        assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+
+
+def test_registered_domestic_customer_cannot_authorize_foreign_klar_claim(conn, cfg):
+    header, row = KLAR_PAID.splitlines()
+    core.create_customer(conn, "Müller GmbH", "", "DE123456789")
+    tid = direct_receipt(conn, "2026-10-0001 Müller GmbH")
+    for vat_id in ("ATU12345678", "DE123456789", "DE123456789"):
+        text = header + ",customer_vat_id\n" + row + "," + vat_id
+        result = core.import_invoices_csv(conn, cfg, text, render=False)
+        if vat_id.startswith("AT"):
+            assert result["errors"] and not result["created"]
+            assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+        else:
+            invoice = core.get_invoice_by_number(conn, "2026-10-0001")
+            assert payment_snapshot(conn, cfg, tid) == (invoice["id"], "einnahme_rechnung", 1, 100, 19, 119, 19)
+
+
+def test_foreign_sumup_vat_id_cannot_claim_domestic_receipt(conn, cfg, sumup_csv):
+    tid = direct_receipt(conn, "TEST-001 Müller GmbH")
+    damaged = sumup_csv.replace("GmbH;1;;;DE", "GmbH;1;ATU12345678;;DE")
+    result = core.import_invoices_csv(conn, cfg, damaged, render=False)
+    assert result["errors"] and result["created"] == ["TEST-002"]
+    assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+    for _ in range(2):
+        core.import_invoices_csv(conn, cfg, sumup_csv, render=False)
+        invoice = core.get_invoice_by_number(conn, "TEST-001")
+        assert payment_snapshot(conn, cfg, tid) == (invoice["id"], "einnahme_rechnung", 1, 100, 19, 119, 19)
+
+
+@pytest.mark.parametrize("source", ["klar", "sumup"])
+def test_paid_import_rechecks_customer_after_concurrent_registration(conn, cfg, sumup_csv, monkeypatch, source):
+    header, row = KLAR_PAID.splitlines()
+    other_text = (header + ",customer_vat_id\n"
+                  "2026-10-0002,2026-10-01,eu,Müller GmbH,Advice,100,0,2026-10-10,ATU12345678")
+    if source == "klar":
+        number = "2026-10-0001"
+        text = header + ",customer_vat_id\n" + row + ",DE123456789"
+    else:
+        number = "TEST-001"
+        text = "\n".join(sumup_csv.splitlines()[:2])
+    tid = direct_receipt(conn, f"{number} Müller GmbH")
+    create = core.create_invoice
+
+    def interleave(*args, **kwargs):
+        monkeypatch.setattr(core, "create_invoice", create)
+        other = core.db()
+        try:
+            assert core.import_invoices_csv(other, cfg, other_text, render=False)["created"] == ["2026-10-0002"]
+        finally:
+            other.close()
+        return create(*args, **kwargs)
+
+    monkeypatch.setattr(core, "create_invoice", interleave)
+    for _ in range(2):
+        result = core.import_invoices_csv(conn, cfg, text, render=False)
+        assert result["errors"] and not result["created"]
+        assert core.get_invoice_by_number(conn, number) is None
+        assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 2, 200, 19, 219, 19)

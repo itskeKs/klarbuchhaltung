@@ -72,12 +72,17 @@ priced coherently, an unnamed line retains its missing-customer veto. Supplied i
 must agree across paid lines. A shifted or truncated row cannot establish
 a payment date, amount or customer. Duplicate Klar invoice headings are
 rejected before reading records. Conflicting tax treatments for the same
-new customer on a paid invoice block all rows for that customer. Customer creation and
+customer on a paid Klar invoice block all rows for that customer, including
+when the uploaded VAT details contradict the register. A foreign VAT ID on
+a paid SumUp row is incompatible with a domestic receipt. Customer creation and
 invoice insertion share a transaction so rejected rows cannot change the
 tax basis for a retry. Later invoices resolve customers created earlier in
 the upload before calculating VAT. When the declared kind is invalid or conflicts
 with customer details on domestic VAT, both possible gross amounts can block
 a rival claim. Only the resolved customer treatment can authorize a match.
+If another connection commits during claim collection or posting, the
+import rejects the remaining paid invoices under the write lock. Retry
+the upload to check them against the updated ledger.
 Check the original bookings before retrying. Repeated invoice numbers are skipped.
 A reference outside these forms requires manual reconciliation before import.
 

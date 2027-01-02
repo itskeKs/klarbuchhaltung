@@ -1664,8 +1664,12 @@ def create_invoice(conn, cfg, *, customer, kind: str, issue_date: str,
         if _payment_claims is not None and paid_date:
             _guard_open_period(issue_date, "Rechnungsimport")
             _guard_open_period(paid_date, "Zahlungsimport")
+            claims, csv_name = _payment_claims
+            # Recheck the whole upload snapshot, including rival customers.
+            # SQLite changes data_version only for commits by other connections.
+            if conn.execute("PRAGMA data_version").fetchone()[0] != claims.data_version:
+                raise ValueError("Die Buchungen wurden zwischenzeitlich geändert. Bitte den Import wiederholen.")
             if supplied_number:
-                claims, csv_name = _payment_claims
                 receipt = _paid_import_receipt(conn, number, csv_name, claims, paid_date, gross, norm)
 
         # Rejected imports must not change the tax basis of a corrected retry.
@@ -5150,7 +5154,8 @@ def _receipt_references(number, name):
 class _PaymentClaims:
     """Upload-wide vetoes. Only a validated invoice can request a receipt."""
 
-    def __init__(self):
+    def __init__(self, conn):
+        self.data_version = conn.execute("PRAGMA data_version").fetchone()[0]
         self.by_reference = defaultdict(set)
         self.missing_customer = set()
 
@@ -5228,7 +5233,7 @@ def _sumup_payment(payment):
 def _import_sumup(conn, cfg, reader, render):
     result = {"created": [], "skipped": [], "errors": []}
     rows = []
-    claims = _PaymentClaims()
+    claims = _PaymentClaims(conn)
     payments = defaultdict(set)
     invalid_payments = set()
     for row in reader:
@@ -5291,7 +5296,8 @@ def _import_sumup(conn, cfg, reader, render):
             _guard_open_period(issue, "Rechnungsimport")
             _guard_open_period(paid, "Zahlungsimport")
             customer = _import_customer(conn, fields["Kunde"], "", None)
-            if customer_kind(customer) not in (None, "domestic"):
+            supplied = customer_kind({"vat_id": fields.get("USt.-IdNr.")}) if paid else None
+            if customer_kind(customer) not in (None, "domestic") or supplied not in (None, "domestic"):
                 raise ValueError("USt-IdNr. des Kunden prüfen. Nur Inland wird unterstützt.")
             item = {"description": fields["Beschreibung"], "unit_price": net, "vat_rate": 19}
             pending.append((number, customer, issue, due, item, paid, fields["Kunde"]))
@@ -5430,6 +5436,7 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
             loose.append([row])
     batches = list(groups.items()) + [("", grp) for grp in loose]
 
+    claims = _PaymentClaims(conn)
     # Resolve customer evidence against the same pre-upload register. A new
     # customer's tax treatment cannot depend on which invoice posts first.
     tax_bases = defaultdict(set)
@@ -5443,9 +5450,14 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
         for head in headers:
             name = g(head, "customer_name")
             if name:
-                customer = _import_customer(conn, name, g(head, "customer_address"), g(head, "customer_vat_id"))
+                address, vat_id = g(head, "customer_address"), g(head, "customer_vat_id")
+                customer = _import_customer(conn, name, address, vat_id)
                 tax_bases[name.lower()].add(customer_kind(customer))
                 if paid:
+                    # A register lookup cannot erase contrary evidence in the upload.
+                    supplied = customer_kind(adhoc_customer(name, address, vat_id))
+                    if supplied:
+                        tax_bases[name.lower()].add(supplied)
                     paid_kinds[name.lower()].add(_norm_kind(g(head, "kind")))
 
     # Reject the entire affected customer group, including unpaid rows that
@@ -5453,7 +5465,6 @@ def import_invoices_csv(conn, cfg, text: str, *, render: bool = True) -> dict:
     conflicts = {name for name, kinds in paid_kinds.items()
                  if any(len({basis or kind for basis in tax_bases[name]}) > 1 for kind in kinds)}
 
-    claims = _PaymentClaims()
     for num, rows in groups.items():
         collect_claims(num, rows)
 
