@@ -846,7 +846,7 @@ def payment_snapshot(conn, cfg, tid):
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("damage", ["Unbezahlt", "", "Bezahlt", "missing_name", "bad_total",
                                     "truncated_date", "missing_klar_name", "extra_column", "short_unpaid",
-                                    "shift_klar", "shift_sumup"])
+                                    "shift_klar", "shift_sumup", "conflicting_gross", "conflicting_tax"])
 def test_corrected_pair_matches_fresh_ambiguous_import(conn, cfg, sumup_csv, damage, reverse):
     klar = damage in ("truncated_date", "missing_klar_name", "extra_column", "shift_klar")
     number = "2026-10-0001" if klar else "TEST-001"
@@ -859,6 +859,8 @@ def test_corrected_pair_matches_fresh_ambiguous_import(conn, cfg, sumup_csv, dam
         "short_unpaid": row.split("Vollständig bezahlt")[0] + "Unbezahlt",
         "missing_name": row.replace("Müller GmbH", ""),
         "missing_klar_name": row.replace("Müller GmbH", ""),
+        "conflicting_gross": row.replace("119,00", "238,00").replace("119.00 EUR", "238.00 EUR"),
+        "conflicting_tax": row.replace("19,00;119,00", "138,00;238,00").replace("119.00 EUR", "238.00 EUR"),
         "bad_total": row.replace("119.00 EUR", "238.00 EUR").replace("1.10.2026", ""),
         "truncated_date": row.rsplit(",", 1)[0],
         "extra_column": row + ",extra",

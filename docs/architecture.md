@@ -63,7 +63,8 @@ Only an explicit unpaid SumUp row without a transfer or a Klar group with
 blank payment dates indicates no payment. A contradictory status cannot
 hide a transfer. Rejected rows can block another claim but cannot authorize
 a link. A known date or gross amount rules out a different payment even if
-the other field is unreadable. Conflicting amounts or incomplete items leave
+the other field is unreadable. A SumUp amount rules out a competing claim only when net, 19% VAT,
+gross and transfer agree. Conflicting amounts or incomplete items leave
 the total uncertain. When a customer is missing, the complete invoice number
 alone or at either end of a space-separated reference can block assignment.
 A damaged repeat also blocks posting another SumUp row for the same number.

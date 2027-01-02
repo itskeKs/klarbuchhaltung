@@ -5216,6 +5216,18 @@ def _sumup_amount(raw, key):
     return Decimal(raw.replace(".", "").replace(",", "."))
 
 
+def _sumup_totals(fields):
+    net, vat, gross = (_sumup_amount(fields.get(key, ""), key)
+                       for key in ("Nettobetrag", "USt.-Betrag", "Gesamtbetrag"))
+    if net <= 0 or vat != money(net * 19 / 100):
+        raise ValueError("Nettobetrag und USt.-Betrag prüfen. Unterstützt werden 19 % USt.")
+    if gross != net + vat:
+        raise ValueError("Gesamtbetrag muss Nettobetrag plus USt.-Betrag entsprechen.")
+    if any(money(float(amount)) != amount for amount in (net, vat, gross)):
+        raise ValueError("Beträge prüfen. Die Rechnung kann nicht centgenau gespeichert werden.")
+    return net, gross
+
+
 def _sumup_payment(payment):
     # Read each coordinate independently. Notes can contain delimiters.
     parts = [part.strip() for part in payment.split(",", 3)]
@@ -5252,7 +5264,7 @@ def _import_sumup(conn, cfg, reader, render):
             continue
         payments[number].add((name, paid, amount))
         try:
-            gross = _sumup_amount(fields.get("Gesamtbetrag", ""), "Gesamtbetrag")
+            _, gross = _sumup_totals(fields)
         except ValueError:
             gross = None
         # A conflicting transfer and invoice cannot prove an amount.
@@ -5276,14 +5288,7 @@ def _import_sumup(conn, cfg, reader, render):
                     raise ValueError(f"{key} fehlt.")
             issue = _parse_date_any(fields["Datum"])
             due = _parse_date_any(fields["Fälligkeitsdatum"])
-            net, vat, gross = (_sumup_amount(fields.get(key, ""), key)
-                               for key in ("Nettobetrag", "USt.-Betrag", "Gesamtbetrag"))
-            if net <= 0 or vat != money(net * 19 / 100):
-                raise ValueError("Nettobetrag und USt.-Betrag prüfen. Unterstützt werden 19 % USt.")
-            if gross != net + vat:
-                raise ValueError("Gesamtbetrag muss Nettobetrag plus USt.-Betrag entsprechen.")
-            if any(money(float(amount)) != amount for amount in (net, vat, gross)):
-                raise ValueError("Beträge prüfen. Die Rechnung kann nicht centgenau gespeichert werden.")
+            net, gross = _sumup_totals(fields)
 
             status = fields.get("Zahlungsstatus")
             if status == "Vollständig bezahlt":
