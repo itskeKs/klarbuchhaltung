@@ -1,4 +1,6 @@
 """Wechselkurse (aus dem Cache, ohne Netz) und Rechnungs-CSV-Import."""
+from itertools import permutations
+
 import pytest
 
 import core
@@ -255,6 +257,142 @@ def test_sumup_unambiguous_numeric_lookup(conn, cfg, sumup_csv, number):
     assert core.find_invoice(conn, number)["number"] == number
 
 
+def direct_receipt(conn, description, date="2026-10-10", amount=119):
+    tid = core.create_manual_transaction(conn, date, description, amount)
+    core.set_tx_category(conn, tid, "einnahme_ust19")
+    return tid
+
+
+KLAR_PAID = """number,issue_date,kind,customer_name,description,unit_price,vat_rate,paid_date
+2026-10-0001,2026-10-01,domestic,Müller GmbH,Beratung,100,19,2026-10-10
+"""
+
+
+@pytest.mark.parametrize("number", ["TEST-001", "2026-10-0001"])
+def test_paid_import_counts_direct_receipt_once(conn, cfg, sumup_csv, number):
+    text = sumup_csv if number == "TEST-001" else KLAR_PAID
+    tid = direct_receipt(conn, f"{number} Müller GmbH")
+    lo, hi, _ = core.period_bounds(2026, "month", 10)
+    for attempt in range(2):
+        result = core.import_invoices_csv(conn, cfg, text, render=False)
+        assert not result["errors"]
+        assert bool(result["skipped"]) == bool(attempt)
+        rows = core.list_ledger(conn, lo, hi)
+        report = core.euer(conn, cfg, lo, hi)
+        vat = core.vat_data(conn, cfg, 2026, 4)
+        assert (len(rows), report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"],
+                vat["net19"], vat["ust19"]) == (1, 100, 19, 119, 100, 19)
+        invoice = core.get_invoice_by_number(conn, number)
+        assert invoice["paid_date"] == "2026-10-10"
+        assert core.get_transaction(conn, tid)["invoice_id"] == invoice["id"]
+
+
+def test_paid_import_rejects_ambiguous_receipts(conn, cfg, sumup_csv):
+    ids = [direct_receipt(conn, "TEST-001 Müller GmbH") for _ in range(2)]
+    result = core.import_invoices_csv(conn, cfg, sumup_csv, render=False)
+    assert result["errors"] and result["created"] == ["TEST-002"]
+    assert core.get_invoice_by_number(conn, "TEST-001") is None
+    for tid in ids:
+        tx = core.get_transaction(conn, tid)
+        assert (tx["invoice_id"], tx["category"]) == (None, "einnahme_ust19")
+
+
+@pytest.mark.parametrize("description,date,amount", [
+    ("Unrelated", "2026-10-10", 119),
+    ("TEST-0012 Müller GmbH", "2026-10-10", 119),
+    ("TEST-001 Müller GmbH", "2026-10-11", 119),
+    ("TEST-001 Müller GmbH", "2026-10-10", 120),
+])
+def test_paid_import_keeps_other_receipts(conn, cfg, sumup_csv, description, date, amount):
+    tid = direct_receipt(conn, description, date, amount)
+    assert "TEST-001" in core.import_invoices_csv(conn, cfg, sumup_csv, render=False)["created"]
+    assert core.get_transaction(conn, tid)["invoice_id"] is None
+
+
+def test_paid_klar_import_preserves_closed_receipt(conn, cfg):
+    tid = direct_receipt(conn, "2026-10-0001 Müller GmbH")
+    core.close_period("2026-10")
+    result = core.import_invoices_csv(conn, cfg, KLAR_PAID, render=False)
+    assert result["errors"] and not result["created"]
+    assert core.get_transaction(conn, tid)["invoice_id"] is None
+
+
+def test_paid_import_preserves_conflicting_tax_treatment(conn, cfg, sumup_csv):
+    tid = direct_receipt(conn, "TEST-001")
+    core.set_tx_category(conn, tid, "einnahme_ust7")
+    result = core.import_invoices_csv(conn, cfg, sumup_csv, render=False)
+    assert result["errors"] and core.get_invoice_by_number(conn, "TEST-001") is None
+    assert core.get_transaction(conn, tid)["category"] == "einnahme_ust7"
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_paid_import_rejects_competing_invoice_references(conn, cfg, sumup_csv, reverse):
+    header, paid, _ = sumup_csv.splitlines()
+    other = paid.replace("Müller GmbH", "Beispiel AG").replace("TEST-001", "TEST-001 Müller GmbH")
+    rows = [other, paid] if reverse else [paid, other]
+    tid = direct_receipt(conn, "TEST-001 Müller GmbH")
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+    assert len(result["errors"]) == 2 and not result["created"]
+    assert core.get_transaction(conn, tid)["invoice_id"] is None
+
+
+@pytest.mark.parametrize("number", ["TEST-001", "2026-10-0001"])
+@pytest.mark.parametrize("order", list(permutations(range(3))))
+def test_conflicting_group_keeps_competing_receipt_ambiguous(conn, cfg, sumup_csv, number, order):
+    header, paid, *_ = (sumup_csv if number == "TEST-001" else KLAR_PAID).splitlines()
+    reference = f"{number} Müller GmbH"
+    conflict = paid.replace("Müller GmbH", "Beispiel AG")
+    competing = conflict.replace(number, reference)
+    rows = [paid, competing, conflict]
+    tid = direct_receipt(conn, reference)
+    lo, hi, _ = core.period_bounds(2026, "month", 10)
+    corrected = [rows[i] for i in order if i != 2]
+    outcomes = []
+    for upload in ([rows[i] for i in order], corrected, corrected):
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *upload]), render=False)
+        report = core.euer(conn, cfg, lo, hi)
+        outcomes.append((result["created"], len(result["errors"]) > 0,
+                         core.get_transaction(conn, tid)["invoice_id"], len(core.list_ledger(conn, lo, hi)),
+                         report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"],
+                         core.vat_data(conn, cfg, 2026, 4)["ust19"]))
+    assert outcomes == [([], True, None, 1, 100, 19, 119, 19)] * 3
+
+
+def test_paid_import_isolates_truncated_klar_row(conn, cfg):
+    header, paid = KLAR_PAID.splitlines()
+    truncated = paid.rsplit(",", 1)[0].replace("2026-10-0001", "2026-10-0002")
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, truncated, paid]), render=False)
+    assert len(result["errors"]) == 1
+    assert result["created"] == ["2026-10-0001"]
+
+
+@pytest.mark.parametrize("reverse,invalid", [(False, False), (True, False), (False, True)])
+def test_paid_sumup_conflicting_customers_do_not_share_receipt(conn, cfg, sumup_csv, reverse, invalid):
+    header, paid, _ = sumup_csv.splitlines()
+    other = paid.replace("Müller GmbH", "Beispiel AG")
+    if invalid:
+        paid = paid.replace("Inland", "Ausland")
+    rows = [paid, other] if reverse else [other, paid]
+    tid = direct_receipt(conn, "TEST-001 Müller GmbH")
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+    assert core.get_transaction(conn, tid)["invoice_id"] is None
+    assert len(result["errors"]) == 2 and not result["created"]
+
+
+@pytest.mark.parametrize("difference", ["date", "amount"])
+def test_paid_sumup_distinguishes_competing_payment_details(conn, cfg, sumup_csv, difference):
+    header, paid, _ = sumup_csv.splitlines()
+    other = paid.replace("Müller GmbH", "Beispiel AG").replace("TEST-001", "TEST-001 Müller GmbH")
+    if difference == "date":
+        other = other.replace("2026-10-10", "2026-10-15")
+    else:
+        other = other.replace("100,00;19,00;119,00", "200,00;38,00;238,00").replace("119.00", "238.00")
+    tid = direct_receipt(conn, "TEST-001 Müller GmbH")
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, paid, other]), render=False)
+    assert not result["errors"]
+    assert core.get_transaction(conn, tid)["invoice_id"] == core.get_invoice_by_number(conn, "TEST-001")["id"]
+
+
 def test_einvoice_closed_period_and_storage_failure(conn, cfg, einvoices, monkeypatch):
     ubl, cii, pdf, plain = einvoices
     invoice = core.read_einvoice(conn, cii)
@@ -377,3 +515,647 @@ def test_einvoice_rejects_partial_balances_before_creating_open_invoice(conn, cf
             core.import_einvoice(conn, cfg, raw)
     assert not core.list_invoices(conn)
     assert not list(core.DOC_DIR.rglob("*.*"))
+
+
+def test_paid_import_preserves_invoice_rounding(conn, cfg, sumup_csv):
+    header, row, _ = sumup_csv.splitlines()
+    row = row.replace("100,00;19,00;119,00", "100,03;19,01;119,04").replace(
+        "100;19;119", "100.03;19.01;119.04").replace("119.00", "119.04")
+    text = "\n".join([header, row, row.replace("TEST-001", "TEST-003")])
+    ids = [direct_receipt(conn, f"{number} Müller GmbH", amount=119.04)
+           for number in ("TEST-001", "TEST-003")]
+    for attempt in range(3):
+        if attempt:
+            result = core.import_invoices_csv(conn, cfg, text, render=False)
+            assert not result["errors"]
+            assert len(result["created" if attempt == 1 else "skipped"]) == 2
+            assert all(core.get_transaction(conn, tid)["invoice_id"] for tid in ids)
+        vat = core.vat_data(conn, cfg, 2026, 4)
+        income = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert vat["ust19"] == core.money(income["umsatz_ust"]) == core.money("38.02")
+        assert vat["net19"] == core.money(income["income_net"]) == core.money("200.06")
+        assert core.money(income["betriebseinnahmen"]) == core.money("238.08")
+
+
+@pytest.mark.parametrize("closed", [False, True])
+@pytest.mark.parametrize("taxation", ["ist", "soll"])
+def test_historical_vat_rounds_per_invoice_and_rate(conn, cfg, closed, taxation):
+    cfg["tax"]["taxation"] = taxation
+    for _ in range(2):
+        core.create_invoice(
+            conn, cfg, customer=core.adhoc_customer("Muster"), kind="domestic",
+            issue_date="2023-02-01", service_from="2023-02-01", service_to=None,
+            paid_date="2023-02-10", render=False,
+            items=[{"description": "Service", "unit_price": price, "vat_rate": rate}
+                   for price, rate in [("50.01", 19), ("50.02", 19), ("100.06", 7)]])
+    if closed:
+        core.close_period("2023-02")
+    before = list(conn.iterdump())
+    locks = core.closed_periods()
+    reports = [core.vat_data(conn, cfg, 2023, 1), core.vat_annual(conn, cfg, 2023)]
+    assert list(conn.iterdump()) == before
+    assert core.closed_periods() == locks
+    assert core.is_period_closed("2023-02") == closed
+    if closed:
+        with pytest.raises(ValueError, match="festgeschrieben"):
+            direct_receipt(conn, "Locked", date="2023-02-10")
+    for report in reports:
+        assert [report[k] for k in ("net19", "net7", "ust19", "ust7", "zahllast")] == [
+            core.money(v) for v in ("200.06", "200.12", "38.02", "14.00", "52.02")]
+
+
+@pytest.mark.parametrize("difference", ["date", "amount", "neither"])
+def test_paid_klar_competing_payment_details(conn, cfg, difference):
+    header, paid = KLAR_PAID.splitlines()
+    other = paid.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", "2026-10-0001 Müller GmbH")
+    if difference == "date":
+        other = other.replace("2026-10-10", "2026-10-15")
+    elif difference == "amount":
+        other = other.replace(",100,", ",200,")
+    tid = direct_receipt(conn, "2026-10-0001 Müller GmbH")
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, paid, other]), render=False)
+    tx = core.get_transaction(conn, tid)
+    if difference == "neither":
+        assert len(result["errors"]) == 2 and not result["created"]
+        assert tx["invoice_id"] is None
+    else:
+        assert not result["errors"] and len(result["created"]) == 2
+        assert tx["invoice_id"] == core.get_invoice_by_number(conn, "2026-10-0001")["id"]
+
+
+@pytest.mark.parametrize("conflict", ["customer", "date"])
+def test_paid_klar_rejects_conflicting_lines(conn, cfg, conflict):
+    header, paid = KLAR_PAID.splitlines()
+    other = (paid.replace("Müller GmbH", "Beispiel AG") if conflict == "customer"
+             else paid.replace("2026-10-10", "2026-10-15"))
+    tid = direct_receipt(conn, "2026-10-0001 Müller GmbH")
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, paid, other]), render=False)
+    assert result["errors"] and not result["created"]
+    assert core.get_transaction(conn, tid)["invoice_id"] is None
+    assert core.euer(conn, cfg, "2026-10-01", "2026-10-31")["betriebseinnahmen"] == 119
+
+
+@pytest.mark.parametrize("difference", ["date", "amount", "status", "none"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_sumup_repeated_number_requires_consistent_payment(conn, cfg, sumup_csv, difference, reverse):
+    header, paid, _ = sumup_csv.splitlines()
+    other = paid
+    if difference == "date":
+        other = paid.replace("2026-10-10", "2026-10-15")
+    elif difference == "amount":
+        other = paid.replace("100,00;19,00;119,00", "200,00;38,00;238,00").replace("119.00", "238.00")
+    elif difference == "status":
+        other = paid.split("Vollständig bezahlt")[0] + "Unbezahlt;;Müller GmbH;1;;;DE;DE;Inland"
+    rows = [other, paid] if reverse else [paid, other]
+    tid = direct_receipt(conn, "TEST-001 Müller GmbH")
+    for attempt in range(2):
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+        if difference == "none":
+            assert not result["errors"] and len(result["skipped"]) == 1 + attempt
+            assert core.get_transaction(conn, tid)["invoice_id"] is not None
+        else:
+            assert len(result["errors"]) == 2 and not result["created"]
+            assert core.get_invoice_by_number(conn, "TEST-001") is None
+            assert core.get_transaction(conn, tid)["invoice_id"] is None
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["betriebseinnahmen"], report["umsatz_ust"]) == (119, 19)
+
+
+@pytest.mark.parametrize("variation", ["amount", "issue", "truncated", "vat_id", "existing"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_rejected_klar_group_retains_valid_claims(conn, cfg, variation, reverse):
+    header, paid = KLAR_PAID.splitlines()
+    reference = "2026-10-0001 Müller GmbH"
+    conflict = paid.replace("Müller GmbH", "Beispiel AG")
+    competing = conflict.replace("2026-10-0001", reference)
+    if variation == "amount":
+        conflict = conflict.replace(",100,", ",bad,")
+    elif variation == "issue":
+        conflict = conflict.replace("2026-10-01", "")
+    elif variation == "truncated":
+        conflict = conflict.rsplit(",", 1)[0]
+    else:
+        paid = paid.replace("domestic", "eu")
+        if variation == "existing":
+            core.create_customer(conn, "Müller GmbH", "", "DE123456789")
+        else:
+            header += ",customer_vat_id"
+            paid += ",DE123456789"
+            conflict += ",DE987654321"
+            competing += ",DE987654321"
+    tid = direct_receipt(conn, reference)
+    group = [paid, conflict] if reverse else [conflict, paid]
+    for rows in (group, [paid], [paid]):
+        upload = "\n".join([header, *rows, competing])
+        result = core.import_invoices_csv(conn, cfg, upload, render=False)
+        assert not result["created"] and result["errors"]
+        assert core.get_transaction(conn, tid)["invoice_id"] is None
+        assert core.euer(conn, cfg, "2026-10-01", "2026-10-31")["betriebseinnahmen"] == 119
+
+
+@pytest.mark.parametrize("blank", ["date", "name", "both"])
+@pytest.mark.parametrize("conflict_first", [False, True])
+def test_rejected_klar_group_counts_continuation_items(conn, cfg, blank, conflict_first):
+    header, paid = KLAR_PAID.splitlines()
+    reference = "2026-10-0001 Müller GmbH"
+    conflict = paid.replace("Müller GmbH", "Beispiel AG")
+    competing = conflict.replace("2026-10-0001", reference)
+    first = paid.replace(",100,", ",50,")
+    second = first
+    if blank in ("date", "both"):
+        second = second.replace("2026-10-10", "")
+    if blank in ("name", "both"):
+        second = second.replace("Müller GmbH", "")
+    group = [first, second]
+    rejected = [conflict, *group] if conflict_first else [*group, conflict]
+    tid = direct_receipt(conn, reference)
+    for rows in (rejected, group, group):
+        upload = "\n".join([header, *rows, competing])
+        result = core.import_invoices_csv(conn, cfg, upload, render=False)
+        assert not result["created"] and result["errors"]
+        assert core.get_transaction(conn, tid)["invoice_id"] is None
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["betriebseinnahmen"], report["umsatz_ust"]) == (119, 19)
+
+
+@pytest.mark.parametrize("bad_first", [False, True])
+def test_bad_klar_item_cannot_hide_same_customer_claim(conn, cfg, bad_first):
+    header, paid = KLAR_PAID.splitlines()
+    reference = "2026-10-0001 Müller GmbH"
+    bad = paid.replace(",100,", ",bad,")
+    competing = paid.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", reference)
+    tid = direct_receipt(conn, reference)
+    rejected = [bad, paid] if bad_first else [paid, bad]
+    for rows in (rejected, [paid], [paid]):
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows, competing]), render=False)
+        assert not result["created"] and result["errors"]
+        assert core.get_transaction(conn, tid)["invoice_id"] is None
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["betriebseinnahmen"], report["umsatz_ust"]) == (119, 19)
+
+
+@pytest.mark.parametrize("order", list(permutations(range(3))))
+def test_sumup_unpaid_row_cannot_bypass_paid_conflict(conn, cfg, sumup_csv, order):
+    header, paid, _ = sumup_csv.splitlines()
+    conflict = paid.replace("Müller GmbH", "Beispiel AG")
+    unpaid = paid.split("Vollständig bezahlt")[0] + "Unbezahlt;;Beispiel AG;1;;;DE;DE;Inland"
+    rows = [paid, conflict, unpaid]
+    tid = direct_receipt(conn, "TEST-001 Müller GmbH")
+    upload = "\n".join([header, *(rows[i] for i in order)])
+    result = core.import_invoices_csv(conn, cfg, upload, render=False)
+    assert not result["created"] and len(result["errors"]) == 3
+    assert core.get_transaction(conn, tid)["invoice_id"] is None
+    corrected = core.import_invoices_csv(conn, cfg, "\n".join([header, paid]), render=False)
+    assert corrected["created"] == ["TEST-001"]
+    assert core.get_transaction(conn, tid)["invoice_id"] == core.get_invoice_by_number(conn, "TEST-001")["id"]
+
+
+@pytest.mark.parametrize("number,issue", [("TEST-001", "1.10.2026"), ("2026-10-0001", "2026-10-01")])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_missing_issue_date_preserves_payment_claim(conn, cfg, sumup_csv, number, issue, reverse):
+    header, paid, *_ = (sumup_csv if number == "TEST-001" else KLAR_PAID).splitlines()
+    reference = f"{number} Müller GmbH"
+    competing = paid.replace("Müller GmbH", "Beispiel AG").replace(number, reference)
+    tid = direct_receipt(conn, reference)
+    for row in (paid.replace(issue, "", 1), paid, paid):
+        rows = [competing, row] if reverse else [row, competing]
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+        assert not result["created"] and len(result["errors"]) == 2
+        assert core.get_transaction(conn, tid)["invoice_id"] is None
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"]) == (100, 19, 119)
+
+
+@pytest.mark.parametrize("column", ["customer_vat_id", "customer_address", "unit", "quantity"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_truncated_klar_metadata_preserves_payment_claim(conn, cfg, column, reverse):
+    header, paid = KLAR_PAID.splitlines()
+    header += "," + column
+    reference = "2026-10-0001 Müller GmbH"
+    competing = paid.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", reference) + ","
+    tid = direct_receipt(conn, reference)
+    for row in (paid, paid + ",", paid + ","):
+        rows = [competing, row] if reverse else [row, competing]
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+        assert not result["created"] and len(result["errors"]) == 2
+        assert core.get_transaction(conn, tid)["invoice_id"] is None
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"]) == (100, 19, 119)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("case", ["missing_name", "blank_date", "supplied_date", "both_split", "missing_item"])
+def test_rejected_klar_group_keeps_claims_with_uncertain_owner(conn, cfg, case, reverse):
+    header, paid = KLAR_PAID.splitlines()
+    number = "2026-10-0001"
+    reference = f"{number} Müller GmbH"
+    other = paid.replace("Müller GmbH", "Beispiel AG")
+    competing = other.replace(number, reference)
+    original = [paid]
+    if case == "missing_item":
+        blocks = [[paid.replace("Beratung", "")], [competing]]
+    elif case == "missing_name":
+        blocks = [[paid], [competing.replace("Beispiel AG", "")]]
+    else:
+        half = other.replace(",100,", ",50,")
+        continuation = f"{number},,,,Beratung,50,19," + ("2026-10-10" if case == "supplied_date" else "")
+        original = [paid.replace(",100,", ",50,"), continuation] if case == "both_split" else [paid]
+        blocks = [original, [half, continuation], [competing]]
+    if reverse:
+        blocks.reverse()
+    tid = direct_receipt(conn, reference)
+    corrected = [*original, competing]
+    for rows in ([line for block in blocks for line in block], corrected, corrected):
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+        assert not result["created"] and result["errors"]
+        assert core.get_transaction(conn, tid)["invoice_id"] is None
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"]) == (100, 19, 119)
+        assert core.vat_data(conn, cfg, 2026, 4)["ust19"] == 19
+
+
+@pytest.mark.parametrize("invalid", ["date", "price", "quantity", "rate", "no_price", "no_description", "other_date", "other_name"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_bad_continuation_does_not_reduce_klar_claim(conn, cfg, invalid, reverse):
+    header, paid = KLAR_PAID.splitlines()
+    header += ",quantity"
+    paid += ",1"
+    reference = "2026-10-0001 Müller GmbH"
+    competing = paid.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", reference)
+    half = paid.replace(",100,", ",50,")
+    broken = half.split(",")
+    column, value = {
+        "date": (7, "2026-10-40"), "price": (5, "bad"), "quantity": (8, "bad"), "rate": (6, "bad"),
+        "no_price": (5, ""), "no_description": (4, ""), "other_date": (7, "2026-10-11"),
+        "other_name": (3, "Beispiel AG"),
+    }[invalid]
+    broken[column] = value
+    tid = direct_receipt(conn, reference)
+    for line in (",".join(broken), half, half):
+        rows = [half, line, competing]
+        if reverse:
+            rows.reverse()
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+        assert not result["created"] and result["errors"]
+        assert core.get_transaction(conn, tid)["invoice_id"] is None
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"]) == (100, 19, 119)
+
+
+@pytest.mark.parametrize("amount", ["119.000", "119,00"])
+@pytest.mark.parametrize("unpaid", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_malformed_sumup_payment_keeps_claim(conn, cfg, sumup_csv, amount, unpaid, reverse):
+    header, paid, _ = sumup_csv.splitlines()
+    reference = "TEST-001 Müller GmbH"
+    broken = paid.replace("119.00 EUR", f"{amount} EUR")
+    competing = paid.replace("Müller GmbH", "Beispiel AG").replace("TEST-001", reference)
+    other = paid.split("Vollständig bezahlt")[0] + "Unbezahlt;;Müller GmbH;1;;;DE;DE;Inland" if unpaid else competing
+    tid = direct_receipt(conn, reference)
+    rows = [other, broken] if reverse else [broken, other]
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+    assert not result["created"] and result["errors"]
+    assert core.get_transaction(conn, tid)["invoice_id"] is None
+    corrected = [paid] if unpaid else [paid, competing]
+    for _ in range(2):
+        core.import_invoices_csv(conn, cfg, "\n".join([header, *corrected]), render=False)
+        assert bool(core.get_transaction(conn, tid)["invoice_id"]) == unpaid
+        report = core.euer(conn, cfg, "2026-10-01", "2026-10-31")
+        assert (report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"]) == (100, 19, 119)
+
+
+def test_paid_klar_keeps_explicit_zero_price_item(conn, cfg):
+    header, paid = KLAR_PAID.splitlines()
+    tid = direct_receipt(conn, "2026-10-0001 Müller GmbH")
+    upload = "\n".join([header, paid, paid.replace(",100,", ",0,")])
+    result = core.import_invoices_csv(conn, cfg, upload, render=False)
+    assert not result["errors"]
+    invoice_id = core.get_transaction(conn, tid)["invoice_id"]
+    assert len(core.get_invoice_items(conn, invoice_id)) == 2
+
+
+def payment_snapshot(conn, cfg, tid):
+    lo, hi, _ = core.period_bounds(2026, "month", 10)
+    report = core.euer(conn, cfg, lo, hi)
+    tx = core.get_transaction(conn, tid)
+    return (tx["invoice_id"], tx["category"], len(core.list_ledger(conn, lo, hi)),
+            report["income_net"], report["umsatz_ust"], report["betriebseinnahmen"],
+            core.vat_data(conn, cfg, 2026, 4)["ust19"])
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("damage", ["Unbezahlt", "", "Bezahlt", "missing_name", "bad_total",
+                                    "truncated_date", "missing_klar_name", "extra_column", "short_unpaid",
+                                    "shift_klar", "shift_sumup", "conflicting_gross", "conflicting_tax"])
+def test_corrected_pair_matches_fresh_ambiguous_import(conn, cfg, sumup_csv, damage, reverse):
+    klar = damage in ("truncated_date", "missing_klar_name", "extra_column", "shift_klar")
+    number = "2026-10-0001" if klar else "TEST-001"
+    header, row, *_ = (KLAR_PAID if klar else sumup_csv).splitlines()
+    ref = f"{number} Müller GmbH"
+    rival = row.replace("Müller GmbH", "Beispiel AG").replace(number, ref)
+    damaged = {
+        "shift_sumup": row.replace(';"Transfer', ';;"Transfer'),
+        "shift_klar": row.replace(",2026-10-10", ",,2026-10-10"),
+        "short_unpaid": row.split("Vollständig bezahlt")[0] + "Unbezahlt",
+        "missing_name": row.replace("Müller GmbH", ""),
+        "missing_klar_name": row.replace("Müller GmbH", ""),
+        "conflicting_gross": row.replace("119,00", "238,00").replace("119.00 EUR", "238.00 EUR"),
+        "conflicting_tax": row.replace("19,00;119,00", "138,00;238,00").replace("119.00 EUR", "238.00 EUR"),
+        "bad_total": row.replace("119.00 EUR", "238.00 EUR").replace("1.10.2026", ""),
+        "truncated_date": row.rsplit(",", 1)[0],
+        "extra_column": row + ",extra",
+    }.get(damage, row.replace("Vollständig bezahlt", damage))
+    tid = direct_receipt(conn, ref)
+
+    def upload(ledger, line):
+        rows = [rival, line] if reverse else [line, rival]
+        return core.import_invoices_csv(ledger, cfg, "\n".join([header, *rows]), render=False)
+
+    import sqlite3
+    with sqlite3.connect(":memory:") as fresh:
+        fresh.row_factory = sqlite3.Row
+        conn.backup(fresh)
+        assert not upload(fresh, row)["created"]
+        expected = payment_snapshot(fresh, cfg, tid)
+    fresh.close()
+    assert expected == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+    outcomes = []
+    for line in (damaged, damaged, row, row):
+        result = upload(conn, line)
+        outcomes.append((len(result["errors"]), result["created"], payment_snapshot(conn, cfg, tid)))
+    assert outcomes == [(2, [], expected)] * 4
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("status", ["Bezahlt", "", "Unbezahlt"])
+def test_invalid_sumup_repeat_cannot_authorize_payment(conn, cfg, sumup_csv, status, reverse):
+    header, row, unpaid = sumup_csv.splitlines()
+    tid = direct_receipt(conn, "TEST-001 Müller GmbH")
+    rows = [row, row.replace("Vollständig bezahlt", status)]
+    if reverse:
+        rows.reverse()
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows, unpaid]), render=False)
+    assert result["created"] == ["TEST-002"] and len(result["errors"]) == 2
+    assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+    for _ in range(2):
+        core.import_invoices_csv(conn, cfg, sumup_csv, render=False)
+        invoice = core.get_invoice_by_number(conn, "TEST-001")
+        assert payment_snapshot(conn, cfg, tid) == (invoice["id"], "einnahme_rechnung", 1, 100, 19, 119, 19)
+
+
+@pytest.mark.parametrize("damage", ["date", "amount", "klar_date"])
+def test_partial_payment_evidence_keeps_known_distinctions(conn, cfg, sumup_csv, damage):
+    klar = damage == "klar_date"
+    number = "2026-10-0001" if klar else "TEST-001"
+    header, row, *_ = (KLAR_PAID if klar else sumup_csv).splitlines()
+    ref = f"{number} Müller GmbH"
+    rival = row.replace("Müller GmbH", "Beispiel AG").replace(number, ref)
+    if damage == "amount":
+        rival = rival.replace("119.00 EUR", "bad EUR").replace("2026-10-10", "2026-10-11")
+    else:
+        rival = rival.replace("2026-10-10", "bad").replace(",100,", ",200,")
+        rival = rival.replace("100,00;19,00;119,00", "200,00;38,00;238,00").replace("119.00", "238.00")
+    tid = direct_receipt(conn, ref)
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, rival, row]), render=False)
+    assert result["created"] == [number] and len(result["errors"]) == 1
+    assert core.get_transaction(conn, tid)["invoice_id"] == core.get_invoice_by_number(conn, number)["id"]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_paid_klar_continuation_can_precede_header(conn, cfg, reverse):
+    header, row = KLAR_PAID.splitlines()
+    rows = [row.replace(",100,", ",50,"), "2026-10-0001,,,,Beratung,50,19,"]
+    if reverse:
+        rows.reverse()
+    tid = direct_receipt(conn, "2026-10-0001 Müller GmbH")
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, *rows]), render=False)
+    assert not result["errors"]
+    invoice = core.get_invoice_by_number(conn, "2026-10-0001")
+    assert payment_snapshot(conn, cfg, tid) == (invoice["id"], "einnahme_rechnung", 1, 100, 19, 119, 19)
+
+
+def test_full_reference_uses_uploaded_customer_spelling(conn, cfg, sumup_csv):
+    core.create_customer(conn, "MÜLLER GMBH", "", None)
+    tid = direct_receipt(conn, "TEST-001 Müller GmbH")
+    core.import_invoices_csv(conn, cfg, sumup_csv, render=False)
+    invoice = core.get_invoice_by_number(conn, "TEST-001")
+    assert payment_snapshot(conn, cfg, tid) == (invoice["id"], "einnahme_rechnung", 1, 100, 19, 119, 19)
+
+
+@pytest.mark.parametrize("order", list(permutations(range(3))))
+def test_customer_tax_conflict_cannot_change_claim_after_collection(conn, cfg, order):
+    header, row = KLAR_PAID.splitlines()
+    header += ",customer_vat_id"
+    ref = "2026-10-0001 Müller GmbH"
+    rival = row.replace("Müller GmbH", "Beispiel AG")
+    unpaid = rival.replace("2026-10-0001", "2026-10-0002").replace("2026-10-10", "").replace(",100,", ",50,")
+    rows = [unpaid + ",DE123456789", row + ",DE123456789", rival.replace("2026-10-0001", ref) + ",AT123456789"]
+    tid = direct_receipt(conn, ref)
+    for _ in range(2):
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *(rows[i] for i in order)]), render=False)
+        assert not result["created"] and len(result["errors"]) == 3
+        assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_paid_claims_reject_conflicting_new_customer_tax_bases(conn, cfg, reverse):
+    header, row = KLAR_PAID.splitlines()
+    ref = "2026-10-0001 Müller GmbH"
+    rows = [row + ",ATU12345678", row.replace("2026-10-0001", ref) + ",DE123456789"]
+    if reverse:
+        rows.reverse()
+    tid = direct_receipt(conn, ref)
+    for _ in range(2):
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header + ",customer_vat_id", *rows]), render=False)
+        assert not result["created"] and len(result["errors"]) == 2
+        assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+
+
+def test_rejected_invoice_cannot_set_customer_tax_basis_for_retry(conn, cfg):
+    header, row = KLAR_PAID.splitlines()
+    header += ",customer_vat_id"
+    tid = direct_receipt(conn, "2026-10-0001 Müller GmbH")
+    malformed = row.replace(",100,", ",bad,") + ",ATU12345678"
+    assert core.import_invoices_csv(conn, cfg, header + "\n" + malformed, render=False)["errors"]
+    assert not core.list_customers(conn)
+    for _ in range(2):
+        core.import_invoices_csv(conn, cfg, header + "\n" + row + ",DE123456789", render=False)
+        invoice = core.get_invoice_by_number(conn, "2026-10-0001")
+        assert payment_snapshot(conn, cfg, tid) == (invoice["id"], "einnahme_rechnung", 1, 100, 19, 119, 19)
+
+
+def test_duplicate_payment_column_cannot_hide_claim(conn, cfg):
+    header, row = KLAR_PAID.splitlines()
+    ref = "2026-10-0001 Müller GmbH"
+    rival = row.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", ref)
+    tid = direct_receipt(conn, ref)
+    text = "\n".join([header + ",paid_date", row + ",", rival + ",2026-10-10"])
+    result = core.import_invoices_csv(conn, cfg, text, render=False)
+    assert result["errors"] and not result["created"]
+    assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("split", [False, True])
+def test_unpaid_group_cannot_set_conflicting_tax_basis_on_retry(conn, cfg, reverse, split):
+    header, row = KLAR_PAID.splitlines()
+    header += ",customer_vat_id"
+    ref = "2026-10-0001 Müller GmbH"
+    tid = direct_receipt(conn, ref)
+    if split:
+        unpaid = "2026-10-0002,2026-10-01,domestic,Beispiel AG,Lizenz,20,19,,DE123456789"
+        lines = [row + ",DE123456789", f"{ref},bad,domestic,Beispiel AG,Beratung,50,19,2026-10-10,",
+                 f"{ref},,,,Beratung,50,19,,AT123456789"]
+    else:
+        unpaid = "2026-10-0002,2026-10-01,domestic,Müller GmbH,Lizenz,20,19,,ATU12345678"
+        lines = [row + ",DE123456789"]
+    for attempt in range(3):
+        rows = [unpaid, *lines]
+        if reverse:
+            rows.reverse()
+        text = "\n".join([header, *rows])
+        if attempt:
+            text = text.replace(",bad,", ",2026-10-01,")
+        result = core.import_invoices_csv(conn, cfg, text, render=False)
+        assert not result["created"] and result["errors"]
+        assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+
+    if not split:
+        corrected = text.replace("ATU12345678", "DE123456789")
+        for _ in range(2):
+            assert not core.import_invoices_csv(conn, cfg, corrected, render=False)["errors"]
+            invoice = core.get_invoice_by_number(conn, "2026-10-0001")
+            assert payment_snapshot(conn, cfg, tid) == (invoice["id"], "einnahme_rechnung", 1, 100, 19, 119, 19)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("issue", ["bad", "2026-10-01"])
+def test_conflicting_klar_tax_evidence_keeps_competing_claim(conn, cfg, reverse, issue):
+    header, row = KLAR_PAID.splitlines()
+    ref = "2026-10-0001 Müller GmbH"
+    rival = row.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", ref) + ",DE987654321"
+    tid = direct_receipt(conn, ref)
+    damaged = row.replace("2026-10-01", issue) + ",ATU12345678"
+    corrected = row + ",DE123456789"
+    for line in (damaged, corrected, corrected):
+        rows = [rival, line] if reverse else [line, rival]
+        text = "\n".join([header + ",customer_vat_id", *rows])
+        result = core.import_invoices_csv(conn, cfg, text, render=False)
+        assert not result["created"] and len(result["errors"]) == 2
+        assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+
+
+def test_unpaid_klar_invoice_uses_customer_created_by_paid_invoice(conn, cfg):
+    header = KLAR_PAID.splitlines()[0] + ",customer_vat_id"
+    paid = "2026-10-0001,2026-10-01,eu,Example Ltd,Advice,100,0,2026-10-10,ATU12345678"
+    unpaid = "2026-10-0002,2026-10-02,,Example Ltd,Advice,100,19,,"
+    result = core.import_invoices_csv(conn, cfg, "\n".join([header, paid, unpaid]), render=False)
+    assert result["created"] == ["2026-10-0001", "2026-10-0002"]
+    invoice = core.get_invoice_by_number(conn, "2026-10-0002")
+    assert (invoice["kind"], invoice["customer_vat_id"], invoice["gross"]) == ("eu", "ATU12345678", 100)
+    cfg["tax"]["taxation"] = "soll"
+    assert core.vat_data(conn, cfg, 2026, 4)["ust19"] == 0
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_bad_klar_kind_cannot_hide_a_domestic_claim(conn, cfg, reverse):
+    header, row = KLAR_PAID.splitlines()
+    ref = "2026-10-0001 Müller GmbH"
+    rival = row.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", ref) + ",DE987654321"
+    tid = direct_receipt(conn, ref)
+    for kind in ("bad", "domestic", "domestic"):
+        line = row.replace("domestic", kind) + ",ATU12345678"
+        rows = [rival, line] if reverse else [line, rival]
+        text = "\n".join([header + ",customer_vat_id", *rows])
+        result = core.import_invoices_csv(conn, cfg, text, render=False)
+        assert not result["created"] and len(result["errors"]) == 2
+        assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+
+
+@pytest.mark.parametrize("order", list(permutations(range(3))))
+def test_conflicting_klar_headers_cannot_fill_in_a_missing_customer(conn, cfg, order):
+    header, row = KLAR_PAID.splitlines()
+    ref = "2026-10-0001 Müller GmbH"
+    known = row.replace("Müller GmbH", "Beispiel AG")
+    rival = known.replace("2026-10-0001", ref)
+    damaged = [row.replace("Müller GmbH", ""), known.replace("2026-10-01", "2026-10-02"), rival]
+    tid = direct_receipt(conn, ref)
+    corrected = [row if i == 0 else rival for i in order if i != 1]
+    for lines in ([damaged[i] for i in order], corrected, corrected):
+        result = core.import_invoices_csv(conn, cfg, "\n".join([header, *lines]), render=False)
+        assert not result["created"] and len(result["errors"]) == 2
+        assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_registered_customer_cannot_hide_uploaded_klar_tax_evidence(conn, cfg, reverse):
+    header, row = KLAR_PAID.splitlines()
+    ref = "2026-10-0001 Müller GmbH"
+    core.create_customer(conn, "Müller GmbH", "", "ATU12345678")
+    rival = row.replace("Müller GmbH", "Beispiel AG").replace("2026-10-0001", ref) + ",DE222222222"
+    tid = direct_receipt(conn, ref)
+    for kind in ("eu", "domestic", "domestic"):
+        line = row.replace("domestic", kind) + ",DE123456789"
+        rows = [rival, line] if reverse else [line, rival]
+        text = "\n".join([header + ",customer_vat_id", *rows])
+        result = core.import_invoices_csv(conn, cfg, text, render=False)
+        assert not result["created"] and len(result["errors"]) == 2
+        assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+
+
+def test_registered_domestic_customer_cannot_authorize_foreign_klar_claim(conn, cfg):
+    header, row = KLAR_PAID.splitlines()
+    core.create_customer(conn, "Müller GmbH", "", "DE123456789")
+    tid = direct_receipt(conn, "2026-10-0001 Müller GmbH")
+    for vat_id in ("ATU12345678", "DE123456789", "DE123456789"):
+        text = header + ",customer_vat_id\n" + row + "," + vat_id
+        result = core.import_invoices_csv(conn, cfg, text, render=False)
+        if vat_id.startswith("AT"):
+            assert result["errors"] and not result["created"]
+            assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+        else:
+            invoice = core.get_invoice_by_number(conn, "2026-10-0001")
+            assert payment_snapshot(conn, cfg, tid) == (invoice["id"], "einnahme_rechnung", 1, 100, 19, 119, 19)
+
+
+def test_foreign_sumup_vat_id_cannot_claim_domestic_receipt(conn, cfg, sumup_csv):
+    tid = direct_receipt(conn, "TEST-001 Müller GmbH")
+    damaged = sumup_csv.replace("GmbH;1;;;DE", "GmbH;1;ATU12345678;;DE")
+    result = core.import_invoices_csv(conn, cfg, damaged, render=False)
+    assert result["errors"] and result["created"] == ["TEST-002"]
+    assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 1, 100, 19, 119, 19)
+    for _ in range(2):
+        core.import_invoices_csv(conn, cfg, sumup_csv, render=False)
+        invoice = core.get_invoice_by_number(conn, "TEST-001")
+        assert payment_snapshot(conn, cfg, tid) == (invoice["id"], "einnahme_rechnung", 1, 100, 19, 119, 19)
+
+
+@pytest.mark.parametrize("source", ["klar", "sumup"])
+def test_paid_import_rechecks_customer_after_concurrent_registration(conn, cfg, sumup_csv, monkeypatch, source):
+    header, row = KLAR_PAID.splitlines()
+    other_text = (header + ",customer_vat_id\n"
+                  "2026-10-0002,2026-10-01,eu,Müller GmbH,Advice,100,0,2026-10-10,ATU12345678")
+    if source == "klar":
+        number = "2026-10-0001"
+        text = header + ",customer_vat_id\n" + row + ",DE123456789"
+    else:
+        number = "TEST-001"
+        text = "\n".join(sumup_csv.splitlines()[:2])
+    tid = direct_receipt(conn, f"{number} Müller GmbH")
+    create = core.create_invoice
+
+    def interleave(*args, **kwargs):
+        monkeypatch.setattr(core, "create_invoice", create)
+        other = core.db()
+        try:
+            assert core.import_invoices_csv(other, cfg, other_text, render=False)["created"] == ["2026-10-0002"]
+        finally:
+            other.close()
+        return create(*args, **kwargs)
+
+    monkeypatch.setattr(core, "create_invoice", interleave)
+    for _ in range(2):
+        result = core.import_invoices_csv(conn, cfg, text, render=False)
+        assert result["errors"] and not result["created"]
+        assert core.get_invoice_by_number(conn, number) is None
+        assert payment_snapshot(conn, cfg, tid) == (None, "einnahme_ust19", 2, 200, 19, 219, 19)

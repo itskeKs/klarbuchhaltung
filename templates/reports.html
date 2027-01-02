@@ -76,9 +76,9 @@
       <div id="rm-body" hidden>
         <div class="rep-body" data-r="bwa" hidden>
           <div class="stack" style="gap:11px">
-            <div class="row" style="justify-content:space-between"><span class="muted">Erträge (netto)</span><span class="num" style="font-weight:600">{{ fig.income|eur }}</span></div>
-            <div class="row" style="justify-content:space-between"><span class="muted">Aufwand (netto)</span><span class="num" style="font-weight:600;color:var(--coral-deep)">{{ fig.expense|eur }}</span></div>
-            <div class="row" style="justify-content:space-between;border-top:1px solid var(--line-3);padding-top:11px"><span style="font-weight:600">Ergebnis</span><span class="disp" style="font-weight:700;font-size:20px">{{ fig.profit|eur }}</span></div>
+            <div class="row" style="justify-content:space-between"><span class="muted">Erträge (netto)</span><span class="num" style="font-weight:600">{{ fig.euer.income_net|eur }}</span></div>
+            <div class="row" style="justify-content:space-between"><span class="muted">Aufwand (netto)</span><span class="num" style="font-weight:600;color:var(--coral-deep)">{{ fig.euer.expense_net|eur }}</span></div>
+            <div class="row" style="justify-content:space-between;border-top:1px solid var(--line-3);padding-top:11px"><span style="font-weight:600">Ergebnis</span><span class="disp" style="font-weight:700;font-size:20px">{{ fig.euer.profit_net|eur }}</span></div>
           </div>
         </div>
         <div class="rep-body" data-r="eur" hidden>

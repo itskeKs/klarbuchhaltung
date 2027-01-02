@@ -942,11 +942,25 @@ def test_two_hosted_logins_and_enable_banking(tmp_path, monkeypatch, sumup_csv, 
             ]
 
         assert post(a, "/import", token=token_b).status_code == 403
+        receipt = {"date": "2026-10-10", "description": "TEST-001 Müller GmbH", "amount": "119"}
+        for client, token, tenant in ((a, token_a, "tenant-a"), (b, token_b, "tenant-b")):
+            assert post(client, "/zahlungen/manual", receipt, token=token).status_code == 302
+            with sqlite3.connect(tmp_path / tenant / "data" / "bookkeeping.db") as ledger:
+                tid, = ledger.execute("SELECT id FROM transactions WHERE description=?", (receipt["description"],)).fetchone()
+            assert post(client, f"/zahlungen/tx/{tid}/set", {"action": "einnahme_ust19"}, token=token).status_code == 302
         upload = {"file": (io.BytesIO(sumup_csv.encode()), "sumup.csv"), "no_pdf": "on"}
         assert post(a, "/import", upload, token=token_a).location == "/invoices"
         outgoing = "/invoices?dir=out&year=2026"
         assert b"TEST-001" in fetch(a, outgoing).data
         assert b"TEST-001" not in fetch(b, outgoing).data
+        for client in (a, b):
+            report = fetch(client, "/reports?p=2026-10&gen=bwa").get_data(as_text=True)
+            bwa = report.split('data-r="bwa"', 1)[1].split('data-r="eur"', 1)[0]
+            assert bwa.count("100,00") == 2 and "119,00" not in bwa
+        for tenant, expected in (("tenant-a", "einnahme_rechnung"), ("tenant-b", "einnahme_ust19")):
+            with sqlite3.connect(tmp_path / tenant / "data" / "bookkeeping.db") as ledger:
+                assert ledger.execute("SELECT category FROM transactions WHERE description=?",
+                                      (receipt["description"],)).fetchall() == [(expected,)]
 
         import hashlib
         raw = einvoices[0]

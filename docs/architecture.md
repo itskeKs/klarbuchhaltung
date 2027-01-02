@@ -43,6 +43,60 @@ The selected treatment contributes once, in accordance with the configured timin
 VAT basis. Preserve closed periods and keep a failed import from producing partial or
 unconverted ledger entries.
 
+For a paid SumUp or Klar CSV invoice with an explicit number, the import checks direct
+taxable EUR receipts on the payment date for the same gross amount. The entire payment
+description must match the invoice number alone or the number and customer name in
+either order, separated by a space. Amount alone never identifies the payment.
+A unique match with the same VAT rate is assigned in the invoice insertion transaction.
+If several receipts match one invoice, several invoice numbers match one receipt,
+or the VAT rate conflicts, the affected invoices are rejected and receipts stay unchanged.
+Paid rows with the same number and different customers are rejected together
+so one customer cannot claim another customer's receipt. Repeated SumUp entries
+for a paid number must agree on payment status, date and gross amount. Identical
+repeats are skipped after the first successful import. Klar invoice lines must
+agree on any payment date they supply. Each paid item requires a description
+and an explicit unit price, which may be zero. Do not price a rejected invoice
+from a subset of its lines.
+
+Before posting, both readers collect possible claims from the whole upload.
+Only an explicit unpaid SumUp row without a transfer or a Klar group with
+blank payment dates indicates no payment. A contradictory status cannot
+hide a transfer. Rejected rows can block another claim but cannot authorize
+a link. A known date or gross amount rules out a different payment even if
+the other field is unreadable. A SumUp amount rules out a competing claim only when net, 19% VAT,
+gross and transfer agree. Conflicting amounts or incomplete items leave
+the total uncertain. When a customer is missing, the complete invoice number
+alone or at either end of a space-separated reference can block assignment.
+A damaged repeat also blocks posting another SumUp row for the same number.
+Klar continuation lines can precede the header. If the group cannot be
+priced coherently, an unnamed line retains its missing-customer veto. Supplied invoice details
+must agree across paid lines. A shifted or truncated row cannot establish
+a payment date, amount or customer. Duplicate Klar invoice headings are
+rejected before reading records. Conflicting tax treatments for the same
+customer on a paid Klar invoice block all rows for that customer, including
+when the uploaded VAT details contradict the register. A foreign VAT ID on
+a paid SumUp row is incompatible with a domestic receipt. Customer creation and
+invoice insertion share a transaction so rejected rows cannot change the
+tax basis for a retry. Later invoices resolve customers created earlier in
+the upload before calculating VAT. When the declared kind is invalid or conflicts
+with customer details on domestic VAT, both possible gross amounts can block
+a rival claim. Only the resolved customer treatment can authorize a match.
+If another connection commits during claim collection or posting, the
+import rejects the remaining paid invoices under the write lock. Retry
+the upload to check them against the updated ledger.
+Check the original bookings before retrying. Repeated invoice numbers are skipped.
+A reference outside these forms requires manual reconciliation before import.
+
+Domestic output VAT in periodic and annual reports is rounded to cents on each
+invoice's net subtotal per rate before summing. Direct receipts retain their own
+rounding. Regenerating even a closed period can therefore change reported VAT
+and the balance due. Two invoices of EUR 100.03 net at 19% now yield EUR 38.02
+instead of EUR 38.01. Adding EUR 100.06 at 7% to each invoice changes the 7%
+component from EUR 14.01 to EUR 14.00, offsetting that increase. These are
+examples, not a bound on the difference. Reports do not rewrite stored invoices,
+payments or period locks. Historical mixed-rate invoices whose stored VAT was
+rounded across rates can still differ from the sum of the reported components.
+
 Automatic bank matching considers unlinked invoices with a missing or empty payment
 date. Among equal gross amounts it prefers the closest issue date. It rechecks both
 the receipt and the invoice under a SQLite write lock before linking them. An unrelated
